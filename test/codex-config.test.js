@@ -9,7 +9,8 @@ test("Codex config contains the fixed Responses provider and requested supported
   assert.match(config, /\[model_providers\.KlyAPI\][\s\S]*base_url = "https:\/\/klyapi\.vercel\.app\/api\/v1"/);
   assert.match(config, /wire_api = "responses"\nrequires_openai_auth = false/);
   assert.match(config, /supports_websockets = false\nstream_idle_timeout_ms = 300000/);
-  assert.match(config, /\[features\]\nimage_generation = false\ngoals = true\nenable_request_compression = false\n$/);
+  assert.match(config, /\[features\]\nimage_generation = true\ngoals = true\nenable_request_compression = false\n$/);
+  assert.match(config, /\[mcp_servers\.KlyAPIImages\]\nurl = "https:\/\/klyapi\.vercel\.app\/mcp\/images"\nhttp_headers = \{ Authorization = "Bearer KLYAPI_API_ANAHTARIN" \}\nenabled = true\nstartup_timeout_sec = 30\ntool_timeout_sec = 300\nenabled_tools = \["generate_image"\]/);
   for (const unsupported of ["model_catalog_url", "api_key_model_discovery", "disable_response_storage", "x-openai-actor-authorization"]) {
     assert.equal(config.includes(unsupported), false);
   }
@@ -53,6 +54,9 @@ test("default and personal-key config files parse as TOML without duplicate tabl
     assert.equal(config.model_providers.KlyAPI.requires_openai_auth, false);
     assert.equal(config.model_providers.KlyAPI.experimental_bearer_token, key || PLACEHOLDER);
     assert.equal(config.model_auto_compact_token_limit, 64000);
-    assert.deepEqual(config.features, { image_generation: false, goals: true, enable_request_compression: false });
+    assert.deepEqual(config.features, { image_generation: true, goals: true, enable_request_compression: false });
+    assert.equal(config.mcp_servers.KlyAPIImages.enabled, true);
+    assert.deepEqual(config.mcp_servers.KlyAPIImages.enabled_tools, ["generate_image"]);
+    assert.equal(config.mcp_servers.KlyAPIImages.http_headers.Authorization, `Bearer ${key || PLACEHOLDER}`);
   }
 });
