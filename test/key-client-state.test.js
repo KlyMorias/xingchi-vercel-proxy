@@ -140,7 +140,9 @@ function fixture(initial = account(), { lazyModule = false } = {}) {
 test('client retains a newly created key for matching refreshes and clears it on external rotation', async () => {
   const f = fixture(); await f.flush(); assert.equal(f.calls.filter(c => c.url === '/api/account').length, 1);
   await f.click('nav-playground');
-  await f.createKey(); await f.click('reveal-key'); assert.equal(f.byId('key-value').textContent, token('A'));
+  await f.createKey();
+  assert.ok(f.byId('codex-config').textContent.includes(token('A')), 'new key should populate the Codex config immediately');
+  await f.click('reveal-key'); assert.equal(f.byId('key-value').textContent, token('A'));
   assert.ok(f.byId('overview-code').textContent.includes(token('A')));
   await f.click('refresh-usage'); assert.equal(f.byId('key-value').textContent, token('A'));
   f.setSnapshot(account({ key: metadata(token('B')) })); await f.click('refresh-usage');

@@ -143,8 +143,13 @@
       file.replaceChildren(...(icon ? [icon] : []), document.createTextNode(language[1]));
     }
     document.querySelectorAll("[data-example-language]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.exampleLanguage === state.exampleLanguage)));
+    // The one-time secret is already present in memory immediately after a
+    // successful key creation. Show it in the generated config without
+    // requiring a second "reveal" click; the surrounding setup panel warns
+    // that this file contains the personal key. Keep request examples masked
+    // until the user explicitly reveals the key.
     if (byId("codex-config")) byId("codex-config").textContent = window.KlyCodexConfig.buildConfig(
-      state.secret && state.revealed ? state.secret : undefined, state.model);
+      state.secret || undefined, state.model);
   }
 
   function exampleFor(key, language = "curl") {
