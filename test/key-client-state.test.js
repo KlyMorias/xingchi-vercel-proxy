@@ -153,6 +153,17 @@ test('client retains a newly created key for matching refreshes and clears it on
   assert.ok(f.playground.clears > 0);
 });
 
+test('new key exposes a Codex setup action without copying the secret into the action', async () => {
+  const f = fixture(); await f.flush();
+  assert.equal(f.byId('key-setup-link').hidden, true);
+  await f.createKey();
+  assert.equal(f.byId('key-setup-link').hidden, false);
+  assert.equal(f.byId('key-setup-link').textContent.includes(token('A')), false);
+  await f.click('key-setup-link');
+  assert.equal(f.window.location.hash, '#setup');
+  assert.equal(f.byId('setup-view').hidden, false);
+});
+
 test('project creation opens an editor first and submits only an explicit chosen name', async () => {
   const f=fixture(account({keys:[]})); await f.flush();
   await f.click('access-manage-keys');

@@ -48,3 +48,4 @@
   .playground-capability-link{grid-column:2;justify-self:start}
   .playground-capability-copy p{font-size:11px}
 }
+.editorial-console .key-setup-link{display:inline-flex;align-items:center;gap:4px;color:var(--accent);font-weight:550;text-decoration:underline;text-underline-offset:4px;white-space:nowrap}.editorial-console .key-setup-link:hover{color:#fff}.editorial-console .key-setup-link>svg{width:12px;height:12px;margin:0}

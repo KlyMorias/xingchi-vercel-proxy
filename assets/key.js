@@ -211,6 +211,7 @@
     byId("reveal-key").setAttribute("aria-pressed", String(state.revealed));
     byId("reveal-key").setAttribute("aria-label", state.revealed ? "Anahtarı gizle" : "Anahtarı göster");
     byId("reveal-key").title = state.revealed ? "Anahtarı gizle" : "Anahtarı göster";
+    byId("key-setup-link").hidden = !state.secret;
     byId("key-help").classList.toggle("new-key", Boolean(state.secret));
     byId("key-help").querySelector("span").textContent = state.secret
       ? "Anahtarını şimdi kopyalayıp kaydet. Sayfadan ayrılınca tamamı tekrar gösterilmez."
@@ -1085,6 +1086,10 @@
   byId("nav-playground")?.addEventListener("click", () => selectView("playground"));
   byId("nav-activity").addEventListener("click", () => selectView("activity"));
   byId("access-try-model").addEventListener("click", () => selectView("playground"));
+  byId("key-setup-link").addEventListener("click", (event) => {
+    event.preventDefault();
+    selectView("setup");
+  });
   byId("next-activity").addEventListener("click", () => selectView("activity"));
   byId("usage-history-link").addEventListener("click", () => selectView("activity"));
   byId("setup-model").addEventListener("change", (event) => setModel(event.target.value));
