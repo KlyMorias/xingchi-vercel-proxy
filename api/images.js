@@ -63,7 +63,8 @@ async function boundedJson(upstream, maxBytes) {
       if (bytes > maxBytes) throw failure(502, "image_response_too_large", "Image provider response exceeds the gateway limit.");
       chunks.push(Buffer.from(value));
     }
-    try { return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, bytes))); }
+    const body = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, bytes);
+    try { return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)); }
     catch { throw failure(502, "invalid_image_response", "Image provider returned invalid JSON."); }
   } finally {
     try { Promise.resolve(reader.cancel()).catch(() => {}); } catch { /* Best effort cleanup. */ }
