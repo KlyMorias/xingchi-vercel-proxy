@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const { validateInput, safeMessage, createSseParser, createResponseAccumulator, consumeResponse } = require("../assets/playground");
+const { validateInput, validateImageInput, parseImageResponse, safeMessage, createSseParser, createResponseAccumulator, consumeResponse } = require("../assets/playground");
 const playgroundSource = fs.readFileSync(path.join(__dirname, "../assets/playground.js"), "utf8");
 
 const key = "kly_" + "a".repeat(42) + "_";
@@ -60,11 +60,11 @@ function playgroundFixture(fetchResponse = async () => { throw new Error("Unexpe
     append(child) { this.children.push(child); }
     focus() { document.activeElement = this; }
     querySelectorAll(selector) {
-      assert.equal(selector, "button[data-playground-prompt]");
-      return Object.values(starters);
+      if (selector === "button[data-playground-prompt]") return Object.values(starters);
+      return [];
     }
   }
-  const suffixes = ["form", "key", "key-note", "model", "model-note", "prompt", "limit", "send", "stop", "output", "empty", "status", "elapsed", "first-token", "input-tokens", "tokens", "total-tokens", "usage-source", "error", "copy", "clear", "key-toggle"];
+  const suffixes = ["form", "key", "key-note", "model", "model-note", "prompt", "limit", "send", "stop", "output", "empty", "status", "elapsed", "first-token", "input-tokens", "tokens", "total-tokens", "usage-source", "error", "copy", "clear", "key-toggle", "mode-text", "mode-image", "image-options", "image-size", "image-quality", "image-result", "image-preview", "image-download", "form-title", "form-note", "send-label", "submit-note", "response-title", "empty-title", "empty-note"];
   const ui = Object.fromEntries(suffixes.map((name) => [name, new Element()]));
   const starters = Object.fromEntries(["idea", "code", "edit"].map((name) => {
     const button = new Element("BUTTON");
@@ -72,7 +72,7 @@ function playgroundFixture(fetchResponse = async () => { throw new Error("Unexpe
     button.dataset.playgroundPrompt = name;
     return [name, button];
   }));
-  document = { activeElement: null, getElementById(id) { return ui[id.replace(/^playground-/, "")] || null; }, createElement(tag) { return new Element(tag.toUpperCase()); } };
+  document = { activeElement: null, getElementById(id) { return ui[id.replace(/^playground-/, "")] || null; }, querySelectorAll() { return []; }, createElement(tag) { return new Element(tag.toUpperCase()); } };
   const window = new Element();
   const requests = [];
   const module = { exports: {} };
@@ -185,6 +185,35 @@ test("playground rejects blank/oversized prompts, fractional or excessive limits
     assert.throws(() => validateInput({ ...valid, maxOutputTokens }), { code: "invalid_limit" });
   }
   assert.equal(validateInput({ ...valid, prompt: "a".repeat(8000), maxOutputTokens: 4096 }).max_output_tokens, 4096);
+});
+
+test("image input is allowlisted and never accepts provider credentials or arbitrary parameters", () => {
+  const image = validateImageInput({ key, prompt: "uçakta uçan siyah beyaz bir kedi", size: "1536x1024", quality: "high" });
+  assert.deepEqual(image, { model: "gpt-image-2", prompt: "uçakta uçan siyah beyaz bir kedi", n: 1, size: "1536x1024", quality: "high", output_format: "webp", output_compression: 80, background: "opaque" });
+  for (const bad of [{ key: "sk_provider", prompt: "x" }, { key, prompt: "" }, { key, prompt: "x", size: "16x16" }, { key, prompt: "x", quality: "ultra" }]) assert.throws(() => validateImageInput(bad));
+  const encoded = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z1SAAAAAASUVORK5CYII=";
+  assert.equal(parseImageResponse({ data: [{ b64_json: encoded }], output_format: "png" }).source, `data:image/png;base64,${encoded}`);
+  assert.throws(() => parseImageResponse({ data: [{ url: "https://attacker.invalid/image" }], output_format: "png" }), { code: "invalid_image_response" });
+});
+
+test("playground image mode posts to the image endpoint and renders a downloadable preview", async (t) => {
+  const encoded = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z1SAAAAAASUVORK5CYII=";
+  const fixture = playgroundFixture(async (url, init) => {
+    assert.equal(url, "/api/v1/images/generations");
+    const body = JSON.parse(init.body);
+    assert.deepEqual(body, { model: "gpt-image-2", prompt: "Merhaba", n: 1, size: "1024x1024", quality: "medium", output_format: "webp", output_compression: 80, background: "opaque" });
+    return new Response(JSON.stringify({ data: [{ b64_json: encoded }], output_format: "png", usage: { input_tokens: 3, output_tokens: 4, total_tokens: 7 } }), { headers: { "content-type": "application/json" } });
+  });
+  t.after(() => fixture.instance.dispose());
+  fixture.instance.setMode("image");
+  await fixture.ui.form.emit("submit");
+  assert.equal(fixture.requests.length, 1);
+  assert.equal(fixture.ui["image-result"].hidden, false);
+  assert.match(fixture.ui["image-preview"].src, /^data:image\/png;base64,/);
+  assert.equal(fixture.ui["image-download"].hidden, false);
+  assert.equal(fixture.ui["image-download"].download, "klyapi-image.png");
+  assert.equal(fixture.ui["input-tokens"].textContent, "3");
+  assert.equal(fixture.ui["total-tokens"].textContent, "7");
 });
 
 test("safe API error messages redact personal/provider credentials including base64url endings", () => {

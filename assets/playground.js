@@ -14,6 +14,7 @@
   });
   const MAX_EVENT_LENGTH = 2_000_000;
   const MAX_RESPONSE_LENGTH = 8_000_000;
+  const MAX_IMAGE_RESPONSE_LENGTH = 20 * 1024 * 1024;
   const TIMEOUT_MS = 120_000;
   const keyPattern = /^kly_[A-Za-z0-9_-]{43}$/;
 
@@ -54,6 +55,35 @@
       throw fail("Çıktı sınırı 64–4096 arasında bir tam sayı olmalı.", "invalid_limit");
     }
     return { model, input: prompt.trim(), max_output_tokens: maxOutputTokens, stream: true, store: false };
+  }
+
+  function validateImageInput({ key, prompt, size = "1024x1024", quality = "medium" }) {
+    if (typeof key !== "string" || !keyPattern.test(key)) {
+      throw fail("Panelden oluşturduğun kişisel kly_ anahtarını kullan. Kaynak sağlayıcı anahtarını buraya girme.", "invalid_key");
+    }
+    if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 32000) {
+      throw fail("Görsel istemi 1–32000 karakter olmalı.", "invalid_prompt");
+    }
+    if (!["1024x1024", "1536x1024", "1024x1536"].includes(size)) {
+      throw fail("Geçerli bir görsel tuvali seç.", "invalid_image_size");
+    }
+    if (!["low", "medium", "high"].includes(quality)) {
+      throw fail("Geçerli bir görsel kalitesi seç.", "invalid_image_quality");
+    }
+    return { model: "gpt-image-2", prompt: prompt.trim(), n: 1, size, quality, output_format: "webp", output_compression: 80, background: "opaque" };
+  }
+
+  function parseImageResponse(value, status = 200) {
+    if (status < 200 || status >= 300 || value?.error) throw apiError(value, status);
+    const encoded = value?.data?.length === 1 ? value.data[0]?.b64_json : null;
+    const format = value?.output_format;
+    if (typeof encoded !== "string" || encoded.length < 16 || encoded.length > MAX_IMAGE_RESPONSE_LENGTH
+      || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)
+      || !["png", "jpeg", "webp"].includes(format)) {
+      throw fail("API geçerli bir görsel döndürmedi.", "invalid_image_response");
+    }
+    const usage = providerUsage(value.usage);
+    return { source: `data:image/${format};base64,${encoded}`, format, usage };
   }
 
   // Incremental SSE line parsing keeps split UTF-8 characters and CRLF pairs
@@ -287,6 +317,23 @@
     const ids = ["form", "key", "key-note", "model", "model-note", "prompt", "limit", "send", "stop", "output", "empty", "status", "elapsed", "first-token", "input-tokens", "tokens", "total-tokens", "usage-source", "error", "copy", "clear"];
     const ui = Object.fromEntries(ids.map((id) => [id, document.getElementById(`playground-${id}`)]));
     if (ids.some((id) => !ui[id])) throw new Error("Playground markup is incomplete");
+    const imageUi = {
+      modeText: document.getElementById("playground-mode-text"),
+      modeImage: document.getElementById("playground-mode-image"),
+      imageOptions: document.getElementById("playground-image-options"),
+      imageSize: document.getElementById("playground-image-size"),
+      imageQuality: document.getElementById("playground-image-quality"),
+      imageResult: document.getElementById("playground-image-result"),
+      imagePreview: document.getElementById("playground-image-preview"),
+      imageDownload: document.getElementById("playground-image-download"),
+      formTitle: document.getElementById("playground-form-title"),
+      formNote: document.getElementById("playground-form-note"),
+      sendLabel: document.getElementById("playground-send-label"),
+      submitNote: document.getElementById("playground-submit-note"),
+      responseTitle: document.getElementById("playground-response-title"),
+      emptyTitle: document.getElementById("playground-empty-title"),
+      emptyNote: document.getElementById("playground-empty-note"),
+    };
     const toggle = document.getElementById("playground-key-toggle");
     const starters = [...ui.form.querySelectorAll("button[data-playground-prompt]")];
     const listeners = [];
@@ -305,6 +352,9 @@
     let inputTokens = null;
     let totalTokens = null;
     let usageStatus = "idle";
+    let mode = "text";
+    let imageSource = "";
+    let imageFormat = "webp";
     let disposed = false;
     const now = () => performance.now();
     function listen(node, event, listener) { node.addEventListener(event, listener); listeners.push(() => node.removeEventListener(event, listener)); }
@@ -325,21 +375,53 @@
     function renderOutput() {
       animation = undefined;
       ui.output.textContent = output;
-      ui.empty.hidden = Boolean(output);
-      ui.output.hidden = !output;
-      ui.copy.disabled = !output;
+      ui.empty.hidden = mode === "image" ? Boolean(imageSource) : Boolean(output);
+      ui.output.hidden = mode === "image" || !output;
+      ui.copy.disabled = mode === "image" || !output;
+      if (imageUi.imageResult) imageUi.imageResult.hidden = mode !== "image" || !imageSource;
+      if (imageUi.imagePreview && imageSource) imageUi.imagePreview.src = imageSource;
+      if (imageUi.imageDownload) {
+        imageUi.imageDownload.hidden = mode !== "image" || !imageSource;
+        imageUi.imageDownload.href = imageSource || "#";
+        imageUi.imageDownload.download = `klyapi-image.${imageFormat}`;
+      }
       renderMetrics();
     }
     function scheduleOutput() { if (animation === undefined) animation = requestAnimationFrame(renderOutput); }
     function setBusy(value) {
       busy = value;
-      ui.send.disabled = value || !models.length;
+      ui.send.disabled = value || (mode === "text" && !models.length);
       ui.stop.disabled = !value;
       ui.stop.hidden = !value;
       for (const name of ["key", "model", "prompt", "limit", "clear"]) ui[name].disabled = value;
       for (const starter of starters) starter.disabled = value;
       if (toggle) toggle.disabled = value;
       ui.form.setAttribute("aria-busy", String(value));
+    }
+    function setMode(next) {
+      if (busy || !["text", "image"].includes(next)) return;
+      mode = next;
+      const isImage = mode === "image";
+      imageUi.modeText?.classList.toggle("active", !isImage);
+      imageUi.modeImage?.classList.toggle("active", isImage);
+      imageUi.modeText?.setAttribute("aria-selected", String(!isImage));
+      imageUi.modeImage?.setAttribute("aria-selected", String(isImage));
+      imageUi.imageOptions && (imageUi.imageOptions.hidden = !isImage);
+      if (document.querySelectorAll) document.querySelectorAll("[data-playground-text-only]").forEach((node) => { node.hidden = isImage; });
+      if (imageUi.formTitle) imageUi.formTitle.textContent = isImage ? "Görsel oluştur" : "İstek oluştur";
+      if (imageUi.formNote) imageUi.formNote.textContent = isImage ? "GPT Image 2 ile tek bir görsel üret." : "Kullanım, giriş ve çıkış tokenlarıyla hesaplanır.";
+      if (imageUi.sendLabel) imageUi.sendLabel.textContent = isImage ? "Görsel oluştur" : "İstek gönder";
+      if (imageUi.submitNote) imageUi.submitNote.textContent = isImage ? "Görsel sağlayıcısı sunucuda güvenli biçimde çağrılır." : "İstekler aynı KlyAPI bağlantısından geçer.";
+      imageUi.submitNote?.classList.toggle("playground-submit-note-image", isImage);
+      if (imageUi.responseTitle) imageUi.responseTitle.textContent = isImage ? "Üretilen görsel" : "Model yanıtı";
+      if (imageUi.emptyTitle) imageUi.emptyTitle.textContent = isImage ? "Bir fikirle başla" : "Bir mesajla başla";
+      if (imageUi.emptyNote) imageUi.emptyNote.innerHTML = isImage ? "İstemi yaz, ölçü ve kaliteyi seç.<br>Görsel burada görünecek." : "Gerçek yanıt burada akış halinde görünecek.<br>Hazır olduğunda ilk isteğini gönder.";
+      ui.prompt.maxLength = isImage ? 32000 : 8000;
+      ui.prompt.placeholder = isImage ? "Örn. Siyah beyaz, sinematik ışıkta uçakta uçan bir kedi…" : "Bir fikir, bir soru, bir başlangıç…";
+      if (!isImage) ui.prompt.value = ui.prompt.value || "Merhaba! Tek cümleyle kendini tanıt.";
+      status(isImage ? "Görsel hazır" : "Hazır", "idle");
+      renderOutput();
+      setBusy(false);
     }
     function showError(message) { ui.error.textContent = safeMessage(message); ui.error.hidden = false; }
     function updateKeyNote() {
@@ -370,7 +452,7 @@
         ui.model.append(option);
       }
       if (models.some((model) => model.id === selected)) ui.model.value = selected;
-      ui.send.disabled = busy || !models.length;
+      ui.send.disabled = busy || (mode === "text" && !models.length);
       ui.model.disabled = busy || !models.length;
       updateKeyNote();
       updateModelNote();
@@ -388,7 +470,39 @@
       if (toggle) { toggle.setAttribute("aria-pressed", "false"); toggle.setAttribute("aria-label", "Anahtarı göster"); }
       updateKeyNote();
     }
+    async function runImage(event) {
+      event.preventDefault();
+      if (busy || disposed) return;
+      ui.error.hidden = true; ui.error.textContent = "";
+      const key = ui.key.value.trim() || String(getKey() || "");
+      let payload;
+      try { payload = validateImageInput({ key, prompt: ui.prompt.value, size: imageUi.imageSize?.value || "1024x1024", quality: imageUi.imageQuality?.value || "medium" }); }
+      catch (error) { showError(error.message); status("Bilgilerini kontrol et", "error"); return; }
+      controller = new AbortController(); abortReason = ""; output = ""; imageSource = ""; imageFormat = "webp";
+      tokens = null; inputTokens = null; totalTokens = null; usageStatus = "pending"; firstToken = null; elapsed = 0; started = now();
+      ui.empty.textContent = "Görsel hazırlanıyor…"; setBusy(true); status("Görsel hazırlanıyor…", "loading"); renderOutput();
+      ticker = setInterval(renderMetrics, 250); timeout = setTimeout(() => { abortReason = "timeout"; controller.abort(); }, TIMEOUT_MS);
+      let outcome = "error";
+      try {
+        const response = await fetch("/api/v1/images/generations", { method: "POST", credentials: "same-origin", cache: "no-store",
+          headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(payload), signal: controller.signal });
+        const raw = await readText(response, response.ok ? MAX_IMAGE_RESPONSE_LENGTH : 32_000);
+        let value; try { value = JSON.parse(raw); } catch { throw response.ok ? fail("API geçerli bir JSON görsel yanıtı döndürmedi.", "invalid_image_response") : apiError(null, response.status); }
+        const result = parseImageResponse(value, response.status); imageSource = result.source; imageFormat = result.format;
+        if (result.usage) { inputTokens = result.usage.inputTokens; tokens = result.usage.outputTokens; totalTokens = result.usage.totalTokens; usageStatus = "reported"; } else usageStatus = "unavailable";
+        firstToken = now() - started; outcome = "completed"; status("Görsel hazır", "complete");
+      } catch (error) {
+        if (controller.signal.aborted) { outcome = abortReason === "timeout" ? "timeout" : "cancelled"; status(abortReason === "timeout" ? "Zaman aşımı" : "Durduruldu", "warning"); if (abortReason === "timeout") showError("120 saniye içinde tamamlanamadı. Yeniden deneyebilirsin."); }
+        else { status("Görsel oluşturulamadı", "error"); showError(error.code ? error.message : "Görsel API bağlantısı kesildi veya kurulamadı."); }
+      } finally {
+        clearTimeout(timeout); clearInterval(ticker); elapsed = now() - started; setBusy(false); if (usageStatus === "pending") usageStatus = "unavailable";
+        if (!imageSource) ui.empty.textContent = outcome === "cancelled" ? "Görsel üretimi durduruldu." : outcome === "timeout" ? "Görsel üretimi zaman aşımına uğradı." : "Görsel alınamadı. Hata ayrıntısını kontrol et.";
+        renderOutput();
+        try { onComplete({ status: outcome, model: "gpt-image-2", usageStatus, usage: usageStatus === "reported" ? { input_tokens: inputTokens, output_tokens: tokens, total_tokens: totalTokens } : null }); } catch { /* Keep visual output if dashboard refresh fails. */ }
+      }
+    }
     async function run(event) {
+      if (mode === "image") return runImage(event);
       event.preventDefault();
       if (busy || disposed) return;
       ui.error.hidden = true;
@@ -463,6 +577,8 @@
       }
     }
     listen(ui.form, "submit", run);
+    if (imageUi.modeText) listen(imageUi.modeText, "click", () => setMode("text"));
+    if (imageUi.modeImage) listen(imageUi.modeImage, "click", () => setMode("image"));
     for (const starter of starters) listen(starter, "click", () => {
       if (busy || disposed || !Object.hasOwn(PROMPT_STARTERS, starter.dataset.playgroundPrompt)) return;
       ui.prompt.value = PROMPT_STARTERS[starter.dataset.playgroundPrompt];
@@ -484,9 +600,9 @@
     });
     listen(ui.clear, "click", () => {
       if (busy) return;
-      output = ""; tokens = null; inputTokens = null; totalTokens = null; usageStatus = "idle"; firstToken = null; started = 0; elapsed = 0;
+      output = ""; imageSource = ""; imageFormat = "webp"; tokens = null; inputTokens = null; totalTokens = null; usageStatus = "idle"; firstToken = null; started = 0; elapsed = 0;
       ui.error.hidden = true;
-      ui.empty.textContent = "Yanıt burada görünecek.";
+      ui.empty.textContent = mode === "image" ? "Görsel burada görünecek." : "Yanıt burada görünecek.";
       status("Hazır", "idle");
       renderOutput();
     });
@@ -497,10 +613,11 @@
     ui.limit.step = "1";
     if (!ui.limit.value) ui.limit.value = "512";
     setModels();
+    setMode("text");
     setBusy(false);
     status("Hazır", "idle");
     renderOutput();
-    return Object.freeze({ setModels, setSelectedModel, clearKey, dispose() {
+    return Object.freeze({ setModels, setSelectedModel, setMode, clearKey, dispose() {
       if (disposed) return;
       disposed = true;
       clearKey();
@@ -511,5 +628,5 @@
     } });
   }
 
-  return Object.freeze({ init, validateInput, createSseParser, createResponseAccumulator, consumeResponse, safeMessage, MODEL_IDS });
+  return Object.freeze({ init, validateInput, validateImageInput, parseImageResponse, createSseParser, createResponseAccumulator, consumeResponse, safeMessage, MODEL_IDS });
 });
