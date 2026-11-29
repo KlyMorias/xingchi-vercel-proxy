@@ -314,7 +314,7 @@
   }
 
   function init({ getKey = () => null, getModels = () => [], onComplete = () => {}, onAnnounce = () => {} } = {}) {
-    const ids = ["form", "key", "key-note", "model", "model-note", "prompt", "limit", "send", "stop", "output", "empty", "status", "elapsed", "first-token", "input-tokens", "tokens", "total-tokens", "usage-source", "error", "copy", "clear"];
+    const ids = ["form", "key", "key-note", "model", "model-note", "prompt", "limit", "send", "stop", "output", "empty", "status", "elapsed", "first-token", "first-token-label", "input-tokens", "tokens", "total-tokens", "usage-source", "error", "copy", "clear"];
     const ui = Object.fromEntries(ids.map((id) => [id, document.getElementById(`playground-${id}`)]));
     if (ids.some((id) => !ui[id])) throw new Error("Playground markup is incomplete");
     const imageUi = {
@@ -379,7 +379,7 @@
       ui.output.hidden = mode === "image" || !output;
       ui.copy.disabled = mode === "image" || !output;
       if (imageUi.imageResult) imageUi.imageResult.hidden = mode !== "image" || !imageSource;
-      if (imageUi.imagePreview && imageSource) imageUi.imagePreview.src = imageSource;
+      if (imageUi.imagePreview) imageUi.imagePreview.src = imageSource || "";
       if (imageUi.imageDownload) {
         imageUi.imageDownload.hidden = mode !== "image" || !imageSource;
         imageUi.imageDownload.href = imageSource || "#";
@@ -400,6 +400,7 @@
     }
     function setMode(next) {
       if (busy || !["text", "image"].includes(next)) return;
+      const changed = mode !== next;
       mode = next;
       const isImage = mode === "image";
       imageUi.modeText?.classList.toggle("active", !isImage);
@@ -414,8 +415,10 @@
       if (imageUi.submitNote) imageUi.submitNote.textContent = isImage ? "Görsel sağlayıcısı sunucuda güvenli biçimde çağrılır." : "İstekler aynı KlyAPI bağlantısından geçer.";
       imageUi.submitNote?.classList.toggle("playground-submit-note-image", isImage);
       if (imageUi.responseTitle) imageUi.responseTitle.textContent = isImage ? "Üretilen görsel" : "Model yanıtı";
+      if (ui["first-token-label"]) ui["first-token-label"].textContent = isImage ? "İlk görsel" : "İlk metin";
       if (imageUi.emptyTitle) imageUi.emptyTitle.textContent = isImage ? "Bir fikirle başla" : "Bir mesajla başla";
       if (imageUi.emptyNote) imageUi.emptyNote.innerHTML = isImage ? "İstemi yaz, ölçü ve kaliteyi seç.<br>Görsel burada görünecek." : "Gerçek yanıt burada akış halinde görünecek.<br>Hazır olduğunda ilk isteğini gönder.";
+      if (changed) clearResult();
       ui.prompt.maxLength = isImage ? 32000 : 8000;
       ui.prompt.placeholder = isImage ? "Örn. Siyah beyaz, sinematik ışıkta uçakta uçan bir kedi…" : "Bir fikir, bir soru, bir başlangıç…";
       if (!isImage) ui.prompt.value = ui.prompt.value || "Merhaba! Tek cümleyle kendini tanıt.";
@@ -484,7 +487,6 @@
       elapsed = 0;
       ui.error.hidden = true;
       ui.error.textContent = "";
-      ui.empty.textContent = mode === "image" ? "Görsel burada görünecek." : "Yanıt burada görünecek.";
       status("Hazır", "idle");
       renderOutput();
     }

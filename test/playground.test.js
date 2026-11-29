@@ -64,7 +64,7 @@ function playgroundFixture(fetchResponse = async () => { throw new Error("Unexpe
       return [];
     }
   }
-  const suffixes = ["form", "key", "key-note", "model", "model-note", "prompt", "limit", "send", "stop", "output", "empty", "status", "elapsed", "first-token", "input-tokens", "tokens", "total-tokens", "usage-source", "error", "copy", "clear", "key-toggle", "mode-text", "mode-image", "image-options", "image-size", "image-quality", "image-result", "image-preview", "image-download", "form-title", "form-note", "send-label", "submit-note", "response-title", "empty-title", "empty-note"];
+  const suffixes = ["form", "key", "key-note", "model", "model-note", "prompt", "limit", "send", "stop", "output", "empty", "status", "elapsed", "first-token", "first-token-label", "input-tokens", "tokens", "total-tokens", "usage-source", "error", "copy", "clear", "key-toggle", "mode-text", "mode-image", "image-options", "image-size", "image-quality", "image-result", "image-preview", "image-download", "form-title", "form-note", "send-label", "submit-note", "response-title", "empty-title", "empty-note"];
   const ui = Object.fromEntries(suffixes.map((name) => [name, new Element()]));
   const starters = Object.fromEntries(["idea", "code", "edit"].map((name) => {
     const button = new Element("BUTTON");
@@ -206,6 +206,7 @@ test("playground image mode posts to the image endpoint and renders a downloadab
   });
   t.after(() => fixture.instance.dispose());
   fixture.instance.setMode("image");
+  assert.equal(fixture.ui["first-token-label"].textContent, "İlk görsel");
   await fixture.ui.form.emit("submit");
   assert.equal(fixture.requests.length, 1);
   assert.equal(fixture.ui["image-result"].hidden, false);
@@ -214,6 +215,38 @@ test("playground image mode posts to the image endpoint and renders a downloadab
   assert.equal(fixture.ui["image-download"].download, "klyapi-image.png");
   assert.equal(fixture.ui["input-tokens"].textContent, "3");
   assert.equal(fixture.ui["total-tokens"].textContent, "7");
+});
+
+test("switching playground modes clears the previous text and image result", async (t) => {
+  const encoded = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z1SAAAAAASUVORK5CYII=";
+  const image = playgroundFixture(async () => new Response(JSON.stringify({ data: [{ b64_json: encoded }], output_format: "png" }), { headers: { "content-type": "application/json" } }));
+  t.after(() => image.instance.dispose());
+  image.instance.setMode("image");
+  await image.ui.form.emit("submit");
+  assert.equal(image.ui["image-result"].hidden, false);
+  image.instance.setMode("text");
+  image.instance.setMode("image");
+  assert.equal(image.ui["image-result"].hidden, true);
+  assert.equal(image.ui["image-preview"].src, "");
+  assert.equal(image.ui["image-download"].href, "#");
+  assert.equal(image.ui["input-tokens"].textContent, "—");
+
+  const failed = playgroundFixture(async () => { throw new Error("temporary failure"); });
+  t.after(() => failed.instance.dispose());
+  failed.instance.setMode("image");
+  await failed.ui.form.emit("submit");
+  assert.equal(failed.ui.error.hidden, false);
+  failed.instance.setMode("text");
+  assert.equal(failed.ui.error.hidden, true);
+
+  const text = playgroundFixture(async () => source([{ type: "response.completed", response: final("Eski metin") }]).response);
+  t.after(() => text.instance.dispose());
+  await text.ui.form.emit("submit");
+  assert.equal(text.ui.output.textContent, "Eski metin");
+  text.instance.setMode("image");
+  text.instance.setMode("text");
+  assert.equal(text.ui.output.textContent, "");
+  assert.equal(text.ui.output.hidden, true);
 });
 
 test("safe API error messages redact personal/provider credentials including base64url endings", () => {
