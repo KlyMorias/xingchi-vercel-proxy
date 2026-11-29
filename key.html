@@ -9,7 +9,7 @@
     <link rel="icon" type="image/svg+xml" href="/assets/klyapi-mark.svg">
     <link rel="stylesheet" href="/assets/console.css?v=8c063263ed">
     <link rel="stylesheet" href="/assets/studio.css?v=51b373b5e3">
-    <link rel="stylesheet" href="/assets/workspace-refinements.css?v=68ab9b6633">
+    <link rel="stylesheet" href="/assets/workspace-refinements.css?v=visual-tool-20261129">
     <link rel="stylesheet" href="/assets/identity.css?v=93e01f43c2">
     <script src="/assets/codex-config.js?v=images-mcp-20261129" defer></script>
     <script src="/assets/activity.js?v=67c884f162" defer></script>
@@ -118,6 +118,11 @@
         </div>
         <section id="playground-view" hidden aria-labelledby="playground-title" data-module="/assets/playground.js?v=3c8f927693">
           <div class="page-heading"><div><span class="eyebrow"><span class="eyebrow-line"></span>CANLI API DENEMESİ</span><h1 id="playground-title">Deneme alanı</h1><p>Modelini seç, ilk isteğini gönder ve yanıtı anında izle.</p></div><span class="outline-badge">Responses API</span></div>
+          <aside class="playground-capability-strip" aria-label="Görsel üretimi">
+            <span class="playground-capability-icon" aria-hidden="true"><svg><use href="#i-image"/></svg></span>
+            <div class="playground-capability-copy"><span class="panel-kicker">GÖRSEL ÜRETİMİ</span><strong>Fikrini görüntüye dönüştür</strong><p>Codex sohbetinde “uçakta uçan bir kedi oluştur” yaz; kurulumdaki <code>generate_image</code> aracı görseli doğrudan döndürür.</p></div>
+            <a class="button subtle playground-capability-link" href="#setup">Codex’i bağla<svg><use href="#i-arrow"/></svg></a>
+          </aside>
           <div class="playground-layout">
             <form class="panel playground-form" id="playground-form">
               <div class="panel-heading"><div><h2>İstek oluştur</h2><p>Kullanım, giriş ve çıkış tokenlarıyla hesaplanır.</p></div><span class="panel-icon"><svg><use href="#i-bolt"/></svg></span></div>
@@ -152,7 +157,7 @@
         <section id="setup-view" hidden aria-labelledby="start-heading">
         <section class="quickstart" id="baslarken" aria-labelledby="start-heading">
           <div class="section-heading"><div><span class="eyebrow">KURULUM REHBERİ</span><h1 id="start-heading">Bağlantı kurulumu</h1><p>Anahtarını Codex’te veya kendi uygulamanda kullan.</p></div><span class="outline-badge">API / v1</span></div>
-          <div class="model-selection"><label for="setup-model">Bağlamak istediğin model<select id="setup-model"><option value="gpt-6.1-sol">GPT 6.1 Sol</option></select></label><p id="setup-model-note">Seçimin yapılandırma dosyasına ve istek örneklerine uygulanır.</p></div>
+          <div class="model-selection"><label for="setup-model">Bağlamak istediğin model<select id="setup-model"><option value="gpt-6.1-sol">GPT 6.1 Sol</option></select></label><p id="setup-model-note">Seçimin yapılandırma dosyasına ve istek örneklerine uygulanır.</p><span class="model-selection-current">Seçili: <strong id="setup-selected-model">gpt-6.1-sol</strong></span></div>
           <article class="codex-setup-card panel" id="codex-setup" aria-labelledby="codex-heading">
             <div class="codex-intro"><span class="setup-product-icon"><svg><use href="#i-desktop"/></svg></span><div class="codex-product-label">CODEX DESKTOP & CLI</div><h2 id="codex-heading">Codex’i bağla</h2><p>KlyAPI metin modellerini ve <code>generate_image</code> görsel aracını Codex’in kullanıcı düzeyindeki <code>config.toml</code> dosyasına ekle.</p><ol class="setup-steps"><li><span>1</span><div><strong>Yapılandırmayı aç</strong><p>Aşağıdaki konumdan kendi <code>config.toml</code> dosyanı aç; proje ayarlarını kullanma.</p></div></li><li><span>2</span><div><strong>Güncel KlyAPI ayarlarını ekle</strong><p>Yapılandırmayı kopyala veya indir; var olan ayarlarını koru ve yinelenen bölümleri birleştir.</p></div></li><li><span>3</span><div><strong>Codex’i yeniden aç</strong><p>Yeni bir sohbet başlatıp <code>gpt-6.1-sol</code> ile “bir görsel oluştur” diyebilirsin.</p></div></li></ol><details class="config-location"><summary>Dosya nerede?</summary><div><span>Windows</span><code>%USERPROFILE%\.codex\config.toml</code><span>macOS / Linux</span><code>~/.codex/config.toml</code></div></details><a class="setup-docs-link" href="https://learn.chatgpt.com/docs/config-file/config-advanced" target="_blank" rel="noopener noreferrer">Resmi yapılandırma rehberi <span>↗</span></a></div>
             <div class="codex-code-area"><div class="setup-code-heading"><div><span class="code-file-icon"><svg><use href="#i-code"/></svg></span><span>config.toml<small>Codex yapılandırması</small></span></div><span class="setup-language">TOML</span></div><pre class="codex-code"><code id="codex-config"># KlyAPI yapılandırması yükleniyor…</code></pre><div class="config-save-note"><svg><use href="#i-info"/></svg><p>Mevcut ayarlarını koru; aynı TOML bölümünü iki kez ekleme. Dosya kişisel anahtarını içerir; herkese açık paylaşma.</p></div><div class="codex-actions"><button class="button primary" type="button" id="copy-codex-config"><svg><use href="#i-copy"/></svg>Yapılandırmayı kopyala</button><button class="button subtle" type="button" id="download-codex-config"><svg><use href="#i-download"/></svg>İndir</button></div></div>
