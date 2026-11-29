@@ -29,7 +29,7 @@ function fixture(initial = account(), { lazyModule = false } = {}) {
   let postKey = token('A');
   let handler;
   const timers = new Map(), nodes = new Map(), windowEvents = new Map(), documentEvents = new Map();
-  const calls = [], copied = [], redirects = [], playground = { models: [], clears: 0, disposed: 0 };
+  const calls = [], copied = [], redirects = [], playground = { models: [], clears: 0, resultsCleared: 0, disposed: 0 };
   let document;
   class Element {
     constructor(tag = 'div') {
@@ -86,7 +86,7 @@ function fixture(initial = account(), { lazyModule = false } = {}) {
   for (const id of ['current-password', 'new-password', 'confirm-password', 'user-password']) byId(id).type = 'password';
   byId('user-filter').value = 'all';
   const location = { hash: '', replace: target => redirects.push(target) };
-  const window = { location, KlyCodexConfig: config, KlyPlayground: { init(options) { playground.options = options; return { setModels(models) { playground.models = models; }, setSelectedModel(model) { playground.selectedModel = model; }, clearKey() { playground.clears++; }, dispose() { playground.disposed++; } }; } },
+  const window = { location, KlyCodexConfig: config, KlyPlayground: { init(options) { playground.options = options; return { setModels(models) { playground.models = models; }, setSelectedModel(model) { playground.selectedModel = model; }, clearKey() { playground.clears++; }, clear() { playground.resultsCleared++; }, dispose() { playground.disposed++; } }; } },
     history: { pushState(_a, _b, hash) { location.hash = hash; }, replaceState(_a, _b, hash) { location.hash = hash; } },
     addEventListener(name, callback) { if (!windowEvents.has(name)) windowEvents.set(name, []); windowEvents.get(name).push(callback); }, scrollTo() {}, confirm: () => true };
   const playgroundModule = window.KlyPlayground;
@@ -240,12 +240,14 @@ test('replacement name fits the validated 48-character project name contract',as
 
 test('an identity/role switch updates the account and cannot restore the previous admin user list', async () => {
   const f = fixture(account({ key: metadata(token('A')) })); await f.flush();
+  await f.click('nav-playground');
   const pending = deferred(); f.setHandler(url => url === '/api/users' ? pending.promise : undefined);
   await f.click('nav-users');
   f.setSnapshot(account({ username: 'Member', role: 'user', key: metadata(token('B')) }));
   await f.click('refresh-usage');
   assert.equal(f.byId('sidebar-user').textContent, 'Member'); assert.equal(f.byId('nav-users').hidden, true);
   assert.equal(f.byId('overview-view').hidden, false); assert.equal(f.byId('user-list').children.length, 0);
+  assert.equal(f.playground.resultsCleared, 1, 'switching accounts clears the previous playground result');
   pending.resolve(f.response({ users: [{ username: 'PrivateAdmin', role: 'admin', enabled: true }] })); await f.flush();
   assert.equal(f.byId('user-list').children.length, 0); assert.equal(f.byId('users-count').textContent, '—');
 });

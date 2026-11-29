@@ -78,6 +78,7 @@
       || state.user.role !== user.role);
     if (changed) {
       identityRevision++;
+      playground?.clear?.();
       clearSensitiveKey();
       activity?.clear();
       state.keys = [];

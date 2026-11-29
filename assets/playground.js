@@ -470,6 +470,24 @@
       if (toggle) { toggle.setAttribute("aria-pressed", "false"); toggle.setAttribute("aria-label", "Anahtarı göster"); }
       updateKeyNote();
     }
+    function clearResult() {
+      if (busy && controller) { abortReason = "user"; controller.abort(); }
+      output = "";
+      imageSource = "";
+      imageFormat = "webp";
+      tokens = null;
+      inputTokens = null;
+      totalTokens = null;
+      usageStatus = "idle";
+      firstToken = null;
+      started = 0;
+      elapsed = 0;
+      ui.error.hidden = true;
+      ui.error.textContent = "";
+      ui.empty.textContent = mode === "image" ? "Görsel burada görünecek." : "Yanıt burada görünecek.";
+      status("Hazır", "idle");
+      renderOutput();
+    }
     async function runImage(event) {
       event.preventDefault();
       if (busy || disposed) return;
@@ -598,14 +616,7 @@
       try { await navigator.clipboard.writeText(output); onAnnounce("Yanıt kopyalandı"); }
       catch { onAnnounce("Kopyalanamadı. Yanıt metnini elle seçebilirsin."); }
     });
-    listen(ui.clear, "click", () => {
-      if (busy) return;
-      output = ""; imageSource = ""; imageFormat = "webp"; tokens = null; inputTokens = null; totalTokens = null; usageStatus = "idle"; firstToken = null; started = 0; elapsed = 0;
-      ui.error.hidden = true;
-      ui.empty.textContent = mode === "image" ? "Görsel burada görünecek." : "Yanıt burada görünecek.";
-      status("Hazır", "idle");
-      renderOutput();
-    });
+    listen(ui.clear, "click", () => { if (!busy) clearResult(); });
     listen(window, "pagehide", clearKey);
     ui.prompt.maxLength = 8000;
     ui.limit.min = "64";
@@ -617,7 +628,7 @@
     setBusy(false);
     status("Hazır", "idle");
     renderOutput();
-    return Object.freeze({ setModels, setSelectedModel, setMode, clearKey, dispose() {
+    return Object.freeze({ setModels, setSelectedModel, setMode, clearKey, clear: clearResult, dispose() {
       if (disposed) return;
       disposed = true;
       clearKey();
