@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
-const { buildConfig, PLACEHOLDER } = require("../assets/codex-config");
+const { buildConfig, buildLargeProfileConfig, LARGE_PROFILE_MARKER, LARGE_REQUEST_BASE_URL, PLACEHOLDER } = require("../assets/codex-config");
 
 test("Codex config contains the fixed Responses provider and requested supported feature flags", () => {
   const config = buildConfig();
@@ -37,26 +37,45 @@ test("model selection accepts the exact configured catalog ids and rejects TOML 
   }
 });
 
+test("large Codex profile routes directly to the 50 MiB gateway and keeps image MCP on Vercel", () => {
+  const token = "kly_" + "C".repeat(43);
+  const config = buildLargeProfileConfig(token, "gpt-6-astra");
+  assert.ok(config.startsWith(`${LARGE_PROFILE_MARKER}\n`));
+  assert.ok(config.includes(`base_url = "${LARGE_REQUEST_BASE_URL}"`));
+  assert.ok(config.includes('url = "https://klyapi.vercel.app/mcp/images"'));
+  assert.ok(config.includes(`experimental_bearer_token = "${token}"`));
+  assert.ok(config.includes(`http_headers = { Authorization = "Bearer ${token}" }`));
+  assert.ok(config.includes('model = "gpt-6-astra"'));
+  for (const invalid of [undefined, "sk-provider", `${token}\n[malicious]`]) {
+    const safe = buildLargeProfileConfig(invalid);
+    assert.ok(safe.includes(`experimental_bearer_token = "${PLACEHOLDER}"`));
+    assert.equal(safe.includes("[malicious]"), false);
+  }
+});
+
 test("default and personal-key config files parse as TOML without duplicate tables", (context) => {
   const probe = spawnSync("python", ["-c", "import tomllib"], { encoding: "utf8", windowsHide: true });
   if (probe.error || probe.status !== 0) {
     context.skip("Python tomllib is not installed in this environment");
     return;
   }
-  for (const key of [undefined, "kly_" + "b".repeat(43)]) {
-    const parsed = spawnSync("python", ["-c", "import sys,tomllib,json; print(json.dumps(tomllib.loads(sys.stdin.read())))"],
-      { input: buildConfig(key), encoding: "utf8", windowsHide: true });
-    assert.equal(parsed.status, 0, parsed.stderr);
-    const config = JSON.parse(parsed.stdout);
-    assert.equal(config.model, "gpt-6.1-sol");
-    assert.equal(config.model_provider, "KlyAPI");
-    assert.equal(config.model_providers.KlyAPI.wire_api, "responses");
-    assert.equal(config.model_providers.KlyAPI.requires_openai_auth, false);
-    assert.equal(config.model_providers.KlyAPI.experimental_bearer_token, key || PLACEHOLDER);
-    assert.equal(config.model_auto_compact_token_limit, 64000);
-    assert.deepEqual(config.features, { image_generation: true, goals: true, enable_request_compression: false });
-    assert.equal(config.mcp_servers.KlyAPIImages.enabled, true);
-    assert.deepEqual(config.mcp_servers.KlyAPIImages.enabled_tools, ["generate_image"]);
-    assert.equal(config.mcp_servers.KlyAPIImages.http_headers.Authorization, `Bearer ${key || PLACEHOLDER}`);
+  for (const [builder, baseUrl] of [[buildConfig, "https://klyapi.vercel.app/api/v1"], [buildLargeProfileConfig, LARGE_REQUEST_BASE_URL]]) {
+    for (const key of [undefined, "kly_" + "b".repeat(43)]) {
+      const parsed = spawnSync("python", ["-c", "import sys,tomllib,json; print(json.dumps(tomllib.loads(sys.stdin.read())))"],
+        { input: builder(key), encoding: "utf8", windowsHide: true });
+      assert.equal(parsed.status, 0, parsed.stderr);
+      const config = JSON.parse(parsed.stdout);
+      assert.equal(config.model, "gpt-6.1-sol");
+      assert.equal(config.model_provider, "KlyAPI");
+      assert.equal(config.model_providers.KlyAPI.wire_api, "responses");
+      assert.equal(config.model_providers.KlyAPI.base_url, baseUrl);
+      assert.equal(config.model_providers.KlyAPI.requires_openai_auth, false);
+      assert.equal(config.model_providers.KlyAPI.experimental_bearer_token, key || PLACEHOLDER);
+      assert.equal(config.model_auto_compact_token_limit, 64000);
+      assert.deepEqual(config.features, { image_generation: true, goals: true, enable_request_compression: false });
+      assert.equal(config.mcp_servers.KlyAPIImages.enabled, true);
+      assert.deepEqual(config.mcp_servers.KlyAPIImages.enabled_tools, ["generate_image"]);
+      assert.equal(config.mcp_servers.KlyAPIImages.http_headers.Authorization, `Bearer ${key || PLACEHOLDER}`);
+    }
   }
 });

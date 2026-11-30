@@ -331,32 +331,43 @@ test("closing a client during authentication does not free admission before stor
   const closed = new Promise((resolve) => client.once("close", resolve));
   client.destroy();
   await closed;
-  assert.equal((await request(port)).status, 503);
-  finish();
+  const pending = request(port);
   await new Promise((resolve) => setImmediate(resolve));
+  finish();
   global.fetch = async () => new Response(JSON.stringify(terminal()), { headers: { "content-type": "application/json" } });
-  assert.equal((await request(port)).status, 200);
+  assert.equal((await pending).status, 200);
 });
 
-test("POST admission stays occupied through processing and is released for the next request", async (t) => {
-  const { port } = await listen(t);
-  let begin;
-  const begun = new Promise((resolve) => { begin = resolve; });
-  let finish;
+test("POST admission queues one request and returns 503 only when the bounded queue is full", async (t) => {
+  const { port } = await listen(t, { maxQueuedRequests: 1 });
+  let firstStarted;
+  const firstBegun = new Promise((resolve) => { firstStarted = resolve; });
+  let secondStarted;
+  const secondBegun = new Promise((resolve) => { secondStarted = resolve; });
+  let releaseFirst;
+  const firstRelease = new Promise((resolve) => { releaseFirst = resolve; });
+  let releaseSecond;
+  const secondRelease = new Promise((resolve) => { releaseSecond = resolve; });
+  let calls = 0;
   global.fetch = async () => {
-    begin();
-    await new Promise((resolve) => { finish = resolve; });
+    calls++;
+    if (calls === 1) firstStarted();
+    else secondStarted();
+    await (calls === 1 ? firstRelease : secondRelease);
     return new Response(JSON.stringify(terminal()), { headers: { "content-type": "application/json" } });
   };
   const first = request(port);
-  await begun;
-  const busy = await request(port);
-  assert.equal(busy.status, 503);
-  assert.equal(busy.headers["retry-after"], "2");
-  finish();
+  await firstBegun;
+  const second = request(port);
+  await new Promise((resolve) => setImmediate(resolve));
+  const third = await request(port);
+  assert.equal(third.status, 503);
+  assert.equal(third.headers["retry-after"], "2");
+  releaseFirst();
   assert.equal((await first).status, 200);
-  global.fetch = async () => new Response(JSON.stringify(terminal()), { headers: { "content-type": "application/json" } });
-  assert.equal((await request(port)).status, 200);
+  await secondBegun;
+  releaseSecond();
+  assert.equal((await second).status, 200);
 });
 
 test("streamed events reach the real HTTP client before completion and settle before terminal output", async (t) => {
@@ -426,6 +437,7 @@ test("the HTTP server has finite upload and header deadlines", async (t) => {
 
 test("standalone startup requires its memory flags and rejects invalid admission settings", () => {
   for (const value of [0, -1, 17, 1.5, Infinity]) assert.throws(() => createGateway({ maxConcurrentRequests: value }), TypeError);
+  for (const value of [0, -1, 33, 1.5, Infinity]) assert.throws(() => createGateway({ maxQueuedRequests: value }), TypeError);
   const result = spawnSync(process.execPath, [path.join(__dirname, "..", "server.cjs")], { encoding: "utf8", timeout: 5000 });
   assert.equal(result.status, 1);
   assert.equal(result.stdout, "");

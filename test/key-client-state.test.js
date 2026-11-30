@@ -22,7 +22,7 @@ function account({ username = 'Owner', role = 'admin', key = null, keys, usage =
 function metadata(secret, created = '2026-11-21T00:00:00Z') {
   return { prefix: secret.slice(0, 12), created_at: created, expires_at: '2026-12-21T00:00:00Z' };
 }
-function fixture(initial = account(), { lazyModule = false } = {}) {
+function fixture(initial = account(), { lazyModule = false, directoryPicker } = {}) {
   let now = Date.parse('2026-11-21T12:00:00Z');
   let nextTimer = 1;
   let snapshot = initial;
@@ -86,7 +86,7 @@ function fixture(initial = account(), { lazyModule = false } = {}) {
   for (const id of ['current-password', 'new-password', 'confirm-password', 'user-password']) byId(id).type = 'password';
   byId('user-filter').value = 'all';
   const location = { hash: '', replace: target => redirects.push(target) };
-  const window = { location, KlyCodexConfig: config, KlyPlayground: { init(options) { playground.options = options; return { setModels(models) { playground.models = models; }, setSelectedModel(model) { playground.selectedModel = model; }, clearKey() { playground.clears++; }, clear() { playground.resultsCleared++; }, dispose() { playground.disposed++; } }; } },
+  const window = { location, KlyCodexConfig: config, ...(directoryPicker ? { showDirectoryPicker: directoryPicker } : {}), KlyPlayground: { init(options) { playground.options = options; return { setModels(models) { playground.models = models; }, setSelectedModel(model) { playground.selectedModel = model; }, clearKey() { playground.clears++; }, clear() { playground.resultsCleared++; }, dispose() { playground.disposed++; } }; } },
     history: { pushState(_a, _b, hash) { location.hash = hash; }, replaceState(_a, _b, hash) { location.hash = hash; } },
     addEventListener(name, callback) { if (!windowEvents.has(name)) windowEvents.set(name, []); windowEvents.get(name).push(callback); }, scrollTo() {}, confirm: () => true };
   const playgroundModule = window.KlyPlayground;
@@ -97,6 +97,7 @@ function fixture(initial = account(), { lazyModule = false } = {}) {
     calls.push({ url, method: options.method, signal: options.signal, body: options.body });
     const custom = handler && await handler(url, options);
     if (custom) return custom;
+    if (url === 'https://klyapi-large-requests.onrender.com/healthz') return response({ ok: true });
     if (url === '/api/account') return response(snapshot);
     if (url === '/api/keys' && options.method === 'POST') {
       const created = {...metadata(postKey), ...(Array.isArray(snapshot.keys) ? {id:'key_created',name:JSON.parse(options.body).name} : {})};
@@ -137,6 +138,22 @@ function fixture(initial = account(), { lazyModule = false } = {}) {
     timerCount: () => timers.size };
 }
 
+function mockDirectory(name = '.codex', initial = {}) {
+  const files = new Map(Object.entries(initial));
+  const directory = { name, async getFileHandle(filename, { create = false } = {}) {
+    if (!files.has(filename) && !create) throw new Error('not found');
+    if (!files.has(filename)) files.set(filename, '');
+    return {
+      async getFile() { return { async text() { return files.get(filename); } }; },
+      async createWritable() {
+        let next;
+        return { async write(value) { next = value; }, async close() { files.set(filename, next); } };
+      },
+    };
+  } };
+  return { directory, files };
+}
+
 test('client retains a newly created key for matching refreshes and clears it on external rotation', async () => {
   const f = fixture(); await f.flush(); assert.equal(f.calls.filter(c => c.url === '/api/account').length, 1);
   await f.click('nav-playground');
@@ -162,6 +179,51 @@ test('new key exposes a Codex setup action without copying the secret into the a
   await f.click('key-setup-link');
   assert.equal(f.window.location.hash, '#setup');
   assert.equal(f.byId('setup-view').hidden, false);
+});
+
+test('large Codex profile is saved only to an explicitly selected .codex folder and preserves an older managed copy', async () => {
+  const oldProfile = `${config.LARGE_PROFILE_MARKER}\nold profile`;
+  const { directory, files } = mockDirectory('.codex', { 'klyapi-large.config.toml': oldProfile });
+  let pickerOptions;
+  const f = fixture(account(), { directoryPicker: async options => { pickerOptions = options; return directory; } });
+  await f.flush(); await f.createKey(); await f.click('save-large-profile');
+  assert.equal(pickerOptions.mode, 'readwrite');
+  assert.equal(pickerOptions.id, 'klyapi-codex-profile');
+  assert.ok(files.get('klyapi-large.config.toml').includes(config.LARGE_REQUEST_BASE_URL));
+  assert.ok(files.get('klyapi-large.config.toml').includes(token('A')));
+  assert.equal([...files.keys()].filter(name => name.startsWith('klyapi-large.config.toml.backup-')).length, 1);
+  assert.equal([...files.values()].includes(oldProfile), true);
+  assert.match(f.byId('message-box').textContent, /codex --profile klyapi-large/);
+});
+
+test('Codex profile install does not overwrite an unrelated existing file or save into the wrong folder', async () => {
+  const unrelated = 'model = "another"';
+  const store = mockDirectory('.codex', { 'klyapi-large.config.toml': unrelated });
+  const f = fixture(account(), { directoryPicker: async () => store.directory });
+  await f.flush(); await f.createKey(); await f.click('save-large-profile');
+  assert.equal(store.files.get('klyapi-large.config.toml'), unrelated);
+  assert.equal([...store.files.keys()].some(name => name.includes('.backup-')), false);
+  assert.match(f.byId('message-box').textContent, /zaten var/);
+
+  const wrong = mockDirectory('Downloads');
+  const g = fixture(account(), { directoryPicker: async () => wrong.directory });
+  await g.flush(); await g.createKey(); await g.click('save-large-profile');
+  assert.equal(wrong.files.size, 0);
+  assert.match(g.byId('message-box').textContent, /\.codex klasörünü seç/);
+});
+
+test('Codex profile save requires the one-time personal key and offers download fallback', async () => {
+  const f = fixture(); await f.flush(); await f.click('save-large-profile');
+  assert.match(f.byId('message-box').textContent, /yeni bir kişisel API anahtarı oluştur/);
+  assert.equal(f.byId('codex-config').textContent.includes(config.PLACEHOLDER), true);
+});
+
+test('large gateway prewarm checks health and reports the CLI profile after saving', async () => {
+  const f = fixture(); await f.flush();
+  await f.click('wake-large-gateway');
+  assert.ok(f.calls.some(call => call.url === 'https://klyapi-large-requests.onrender.com/healthz' && call.method === 'GET'));
+  assert.match(f.byId('message-box').textContent, /Büyük geçit hazır/);
+  assert.match(f.byId('message-box').textContent, /codex --profile klyapi-large/);
 });
 
 test('project creation opens an editor first and submits only an explicit chosen name', async () => {

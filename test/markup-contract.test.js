@@ -8,6 +8,7 @@ const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const keySource = read("assets/key.js");
 const loginSource = read("assets/login.js");
 const playgroundSource = read("assets/playground.js");
+const i18nSource = read("assets/i18n.js");
 
 // These checks inspect shipped HTML, unlike the client-state fixture that
 // creates a synthetic node for every ID requested by the application.
@@ -72,6 +73,26 @@ test("key client literal and loop-based element targets exist in shipped key.htm
     .flatMap((match) => literalStrings(match[1]));
   const messages = [...keySource.matchAll(/\bshowFormMessage\(\s*(["'])([^"']+)\1/g)].map((match) => match[2]);
   requireIds(documents["key.html"], [...direct, ...loops, ...conditionals, ...messages], "assets/key.js");
+});
+
+test("English is the shipped default and the locale switch is present on both entry pages", () => {
+  const keyMarkup = read("key.html");
+  const loginMarkup = read("login.html");
+  assert.match(keyMarkup, /<html lang="en">/);
+  assert.match(loginMarkup, /<html lang="en">/);
+  assert.match(keyMarkup, /data-locale="en"/);
+  assert.match(keyMarkup, /data-locale="tr"/);
+  assert.match(loginMarkup, /data-locale="en"/);
+  assert.match(loginMarkup, /data-locale="tr"/);
+  assert.match(i18nSource, /localStorage\.getItem\("klyapi-language"\)/);
+  assert.match(i18nSource, /document\.documentElement\.lang/);
+});
+
+test("large gateway health prewarm is allowed by the shipped page security policy", () => {
+  const deployment = JSON.parse(read("vercel.json"));
+  const policy = deployment.headers.flatMap((entry) => entry.headers || [])
+    .find((header) => header.key === "Content-Security-Policy")?.value || "";
+  assert.match(policy, /connect-src[^;]*https:\/\/klyapi-large-requests\.onrender\.com/);
 });
 
 test("login client literal element targets exist in shipped login.html", () => {

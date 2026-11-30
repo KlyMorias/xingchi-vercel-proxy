@@ -7,6 +7,7 @@
 
   const MODEL_IDS = Object.freeze(["gpt-6.1-sol", "gpt-6-astra"]);
   const MODEL_NAMES = Object.freeze({ "gpt-6.1-sol": "GPT 6.1 Sol", "gpt-6-astra": "GPT 6 Astra" });
+  const localeTag = () => window.KlyI18n?.localeTag?.() || "tr-TR";
   const PROMPT_STARTERS = Object.freeze({
     idea: "Yeni bir uygulama fikrini; hedef kullanıcı, temel özellikler ve ilk sürüm adımlarıyla geliştir.",
     code: "JavaScript ile bir API isteği gönderen, hata yönetimi içeren kısa bir örnek yaz.",
@@ -360,11 +361,12 @@
     function listen(node, event, listener) { node.addEventListener(event, listener); listeners.push(() => node.removeEventListener(event, listener)); }
     function status(label, kind = "idle") { ui.status.textContent = label; ui.status.dataset.state = kind; }
     function renderMetrics() {
-      ui.elapsed.textContent = started ? `${((busy ? now() - started : elapsed) / 1000).toFixed(1)} sn` : "—";
-      ui["first-token"].textContent = firstToken === null ? "—" : `${(firstToken / 1000).toFixed(2)} sn`;
-      ui.tokens.textContent = tokens === null ? "—" : new Intl.NumberFormat("tr-TR").format(tokens);
-      ui["input-tokens"].textContent = inputTokens === null ? "—" : new Intl.NumberFormat("tr-TR").format(inputTokens);
-      ui["total-tokens"].textContent = totalTokens === null ? "—" : new Intl.NumberFormat("tr-TR").format(totalTokens);
+      const seconds = localeTag() === "tr-TR" ? "sn" : "sec";
+      ui.elapsed.textContent = started ? `${((busy ? now() - started : elapsed) / 1000).toFixed(1)} ${seconds}` : "—";
+      ui["first-token"].textContent = firstToken === null ? "—" : `${(firstToken / 1000).toFixed(2)} ${seconds}`;
+      ui.tokens.textContent = tokens === null ? "—" : new Intl.NumberFormat(localeTag()).format(tokens);
+      ui["input-tokens"].textContent = inputTokens === null ? "—" : new Intl.NumberFormat(localeTag()).format(inputTokens);
+      ui["total-tokens"].textContent = totalTokens === null ? "—" : new Intl.NumberFormat(localeTag()).format(totalTokens);
       ui["usage-source"].dataset.state = usageStatus;
       ui["usage-source"].textContent = usageStatus === "reported" ? "Kaynak: sağlayıcı yanıtı · Giriş + çıkış toplamı doğrulandı."
         : usageStatus === "pending" ? "Sağlayıcının kullanım verisi bekleniyor; akış parçaları token sayısı değildir."
@@ -630,7 +632,7 @@
     setBusy(false);
     status("Hazır", "idle");
     renderOutput();
-    return Object.freeze({ setModels, setSelectedModel, setMode, clearKey, clear: clearResult, dispose() {
+    return Object.freeze({ setModels, setSelectedModel, setMode, refreshLocale() { setMode(mode); renderMetrics(); updateKeyNote(); updateModelNote(); }, clearKey, clear: clearResult, dispose() {
       if (disposed) return;
       disposed = true;
       clearKey();

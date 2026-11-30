@@ -1,23 +1,24 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#0b0b0b">
     <title>Giriş yap · KlyAPI</title>
     <link rel="icon" type="image/svg+xml" href="/assets/klyapi-mark.svg">
-    <meta name="description" content="KlyAPI konsoluna giriş yap. API anahtarlarını ve günlük token kullanımını yönet.">
+    <meta name="description" content="Sign in to the KlyAPI console. Manage API keys and daily token usage.">
     <link rel="stylesheet" href="/assets/console.css?v=8c063263ed">
     <link rel="stylesheet" href="/assets/studio.css?v=51b373b5e3">
-    <link rel="stylesheet" href="/assets/workspace-refinements.css?v=68ab9b6633">
+    <link rel="stylesheet" href="/assets/workspace-refinements.css?v=locale-preview-20261130">
     <link rel="stylesheet" href="/assets/identity.css?v=93e01f43c2">
-    <script src="/assets/login.js?v=753b39d638" defer></script>
+    <script src="/assets/login.js?v=locale-20261130" defer></script>
     <script src="/assets/motion.js?v=1154621ed6" defer></script>
   </head>
   <body class="login-page login-v2 login-editorial">
     <header class="auth-header">
       <a class="brand" href="/login" aria-label="KlyAPI konsolu"><span class="brand-mark" aria-hidden="true"><img src="/assets/klyapi-mark.svg" alt="" width="35" height="35" decoding="async"></span><span>KlyAPI</span></a>
       <span class="auth-header-label">GELİŞTİRİCİ PLATFORMU <span aria-hidden="true">/ 01</span></span>
+      <div class="locale-switch" role="group" aria-label="Language"><button type="button" data-locale="en" aria-pressed="true">EN</button><button type="button" data-locale="tr" aria-pressed="false">TR</button></div>
     </header>
 
     <main class="auth-shell editorial-auth-shell">
@@ -59,6 +60,7 @@
     </main>
 
     <footer class="auth-footer"><span>© KlyAPI</span><span>Bir sonraki fikrine bağlan.</span></footer>
+    <script src="/assets/i18n.js?v=en-tr-20261130"></script>
     <noscript><div class="noscript-warning">Giriş yapmak için JavaScript’i etkinleştir.</div></noscript>
   </body>
 </html>

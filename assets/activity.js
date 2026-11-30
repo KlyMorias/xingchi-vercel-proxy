@@ -1,10 +1,12 @@
 (() => {
   "use strict";
+  const localeTag = () => window.KlyI18n?.localeTag?.() || "tr-TR";
+  const translate = value => window.KlyI18n?.translate?.(value) || value;
   const STATUSES = Object.freeze({ success: "Başarılı", error: "Hata", cancelled: "İptal", unknown: "Belirsiz", in_progress: "Sürüyor" });
-  const count = value => Number.isSafeInteger(value) && value >= 0 ? new Intl.NumberFormat("tr-TR").format(value) : "—";
+  const count = value => Number.isSafeInteger(value) && value >= 0 ? new Intl.NumberFormat(localeTag()).format(value) : "—";
   const date = value => {
     const parsed = new Date(value);
-    return value && Number.isFinite(parsed.getTime()) ? new Intl.DateTimeFormat("tr-TR", { dateStyle: "short", timeStyle: "short" }).format(parsed) : "—";
+    return value && Number.isFinite(parsed.getTime()) ? new Intl.DateTimeFormat(localeTag(), { dateStyle: "short", timeStyle: "short" }).format(parsed) : "—";
   };
   function init({ api, onTry, onHealth = () => {} }) {
     const $ = id => document.getElementById(id);
@@ -56,14 +58,14 @@
         cell("Model / API", node("strong", "", item.model || "Bildirilmedi"), node("small", "", item.endpoint || "—"));
         cell("Proje", node("strong", "", item.key_name || "Önceki anahtar"));
         const status = Object.hasOwn(STATUSES, item.status) ? item.status : "unknown";
-        const statusCell = cell("Durum", node("span", "request-status", STATUSES[status]));
+        const statusCell = cell("Durum", node("span", "request-status", translate(STATUSES[status])));
         statusCell.firstElementChild.dataset.state = status;
         if (item.http_status) statusCell.append(node("small", "", `HTTP ${item.http_status}`));
         if (item.error_code) statusCell.append(node("code", "request-error-code", item.error_code));
         if (item.usage_status === "unavailable") statusCell.append(node("small", "", "Tokenlar doğrulanamadı"));
         if (item.usage_status === "not_started") statusCell.append(node("small", "", "Üretim başlamadı"));
         const duration = typeof item.latency_ms === "number" && Number.isFinite(item.latency_ms) && item.latency_ms >= 0
-          ? item.latency_ms < 1000 ? `${Math.round(item.latency_ms)} ms` : `${(item.latency_ms / 1000).toLocaleString("tr-TR", {maximumFractionDigits: 2})} sn` : "—";
+          ? item.latency_ms < 1000 ? `${Math.round(item.latency_ms)} ms` : `${(item.latency_ms / 1000).toLocaleString(localeTag(), {maximumFractionDigits: 2})} ${localeTag() === "tr-TR" ? "sn" : "sec"}` : "—";
         cell("Süre", node("span", "", duration));
         for (const [label, key] of [["Giriş", "input_tokens"], ["Çıkış", "output_tokens"], ["Toplam", "total_tokens"]]) {
           const value = node("span", "request-tokens", count(item[key]));
@@ -190,7 +192,7 @@
     $("activity-more").addEventListener("click", () => load({ more: true }));
     $("activity-export").addEventListener("click", exportCsv);
     $("activity-try").addEventListener("click", onTry);
-    return { load, clear, loadHealth, invalidate() { loadedAt = 0; healthAt = 0; } };
+    return { load, clear, loadHealth, refreshLocale() { renderRows(); updateDraftState(); }, invalidate() { loadedAt = 0; healthAt = 0; } };
   }
   window.KlyActivity = Object.freeze({ init });
 })();

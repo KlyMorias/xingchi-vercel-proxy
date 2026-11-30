@@ -5,13 +5,16 @@
 })(typeof window === "object" ? window : globalThis, function configure() {
   "use strict";
   const PLACEHOLDER = "KLYAPI_API_ANAHTARIN";
+  const LARGE_PROFILE_MARKER = "# KLYAPI managed profile: klyapi-large";
+  const LARGE_REQUEST_BASE_URL = "https://klyapi-large-requests.onrender.com/api/v1";
   const MODELS = Object.freeze(["gpt-6.1-sol", "gpt-6-astra"]);
-  function buildConfig(key, model) {
+  function build(key, model, { baseUrl, marker = "" } = {}) {
     // Only a personal gateway token may enter this generated local file.
     // Provider secrets and arbitrary strings can never become TOML content.
     const token = typeof key === "string" && /^kly_[A-Za-z0-9_-]{43}$/.test(key) ? key : PLACEHOLDER;
     const selectedModel = MODELS.includes(model) ? model : MODELS[0];
     return [
+      ...(marker ? [marker, ""] : []),
       'model_provider = "KlyAPI"',
       `model = "${selectedModel}"`,
       `review_model = "${selectedModel}"`,
@@ -20,7 +23,7 @@
       "",
       "[model_providers.KlyAPI]",
       'name = "KlyAPI"',
-      'base_url = "https://klyapi.vercel.app/api/v1"',
+      `base_url = "${baseUrl}"`,
       'wire_api = "responses"',
       "requires_openai_auth = false",
       `experimental_bearer_token = "${token}"`,
@@ -42,5 +45,11 @@
       "",
     ].join("\n");
   }
-  return Object.freeze({ buildConfig, PLACEHOLDER, MODELS });
+  function buildConfig(key, model) {
+    return build(key, model, { baseUrl: "https://klyapi.vercel.app/api/v1" });
+  }
+  function buildLargeProfileConfig(key, model) {
+    return build(key, model, { baseUrl: LARGE_REQUEST_BASE_URL, marker: LARGE_PROFILE_MARKER });
+  }
+  return Object.freeze({ buildConfig, buildLargeProfileConfig, LARGE_PROFILE_MARKER, LARGE_REQUEST_BASE_URL, PLACEHOLDER, MODELS });
 });

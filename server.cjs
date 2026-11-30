@@ -37,16 +37,57 @@ function sendJson(res, status, error) {
   res.end(JSON.stringify({ error }));
 }
 
-function createGateway({ store = keyStore, maxConcurrentRequests = 1, uploadTimeoutMs = 120_000,
+function createGateway({ store = keyStore, maxConcurrentRequests = 1, maxQueuedRequests = 2, uploadTimeoutMs = 120_000,
   headersTimeoutMs = 120_000, keepaliveIntervalMs = 8000,
   diagnostics = process.env.NODE_ENV === "production" } = {}) {
   positiveInteger(maxConcurrentRequests, "maxConcurrentRequests", 16);
+  positiveInteger(maxQueuedRequests, "maxQueuedRequests", 32);
   positiveInteger(uploadTimeoutMs, "uploadTimeoutMs");
   positiveInteger(headersTimeoutMs, "headersTimeoutMs");
   if (typeof store.authenticate !== "function") throw new TypeError("The key store must support read-only authentication");
   const dispatch = createHandler(store, { keepaliveIntervalMs, bodyLimits: GATEWAY_BODY_LIMITS });
   let activeRequests = 0;
+  const queuedRequests = [];
   let requestCounter = 0;
+
+  function removeQueued(waiter) {
+    const index = queuedRequests.indexOf(waiter);
+    if (index !== -1) queuedRequests.splice(index, 1);
+  }
+
+  function releaseSlot() {
+    activeRequests--;
+    while (queuedRequests.length) {
+      const waiter = queuedRequests.shift();
+      waiter.cleanup();
+      if (waiter.cancelled || waiter.req.aborted || waiter.res.destroyed) continue;
+      activeRequests++;
+      waiter.resolve(true);
+      return;
+    }
+  }
+
+  function acquireSlot(req, res) {
+    if (activeRequests < maxConcurrentRequests) {
+      activeRequests++;
+      return Promise.resolve(true);
+    }
+    if (queuedRequests.length >= maxQueuedRequests) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const waiter = { req, res, resolve, cancelled: false, cleanup: () => {} };
+      const cancel = () => {
+        if (waiter.cancelled) return;
+        waiter.cancelled = true;
+        removeQueued(waiter);
+        waiter.cleanup();
+        resolve(false);
+      };
+      waiter.cleanup = () => { req.off("aborted", cancel); res.off("close", cancel); };
+      req.once("aborted", cancel);
+      res.once("close", cancel);
+      queuedRequests.push(waiter);
+    });
+  }
 
   async function handle(req, res, expectContinue = false) {
     res.setHeader("cache-control", "no-store");
@@ -133,12 +174,18 @@ function createGateway({ store = keyStore, maxConcurrentRequests = 1, uploadTime
 
     let admitted = false;
     if (req.method === "POST") {
-      if (activeRequests >= maxConcurrentRequests) {
+      // Reject malformed credentials before a request can occupy the bounded
+      // wait queue. A well-shaped token is still revalidated after admission.
+      if (!personalToken(req)) {
+        sendJson(res, 401, "Unauthorized");
+        return;
+      }
+      if (!await acquireSlot(req, res)) {
+        if (res.destroyed) return;
         res.setHeader("retry-after", "2");
         sendJson(res, 503, "Gateway is busy. Retry shortly.");
         return;
       }
-      activeRequests++;
       admitted = true;
     }
     try {
@@ -164,7 +211,7 @@ function createGateway({ store = keyStore, maxConcurrentRequests = 1, uploadTime
       // socket while a storage or provider operation is still unwinding.
       if (admitted) {
         compactLargeRequest(req);
-        activeRequests--;
+        releaseSlot();
       }
     }
   }
@@ -199,11 +246,13 @@ if (require.main === module) {
     try {
       const port = positiveInteger(Number(process.env.PORT || 3000), "PORT", 65535);
       const maxConcurrentRequests = positiveInteger(Number(process.env.GATEWAY_MAX_CONCURRENT_REQUESTS || 1), "GATEWAY_MAX_CONCURRENT_REQUESTS", 16);
+      const maxQueuedRequests = positiveInteger(Number(process.env.GATEWAY_MAX_QUEUED_REQUESTS || 2), "GATEWAY_MAX_QUEUED_REQUESTS", 32);
       const uploadTimeoutMs = positiveInteger(Number(process.env.GATEWAY_UPLOAD_TIMEOUT_MS || 120_000), "GATEWAY_UPLOAD_TIMEOUT_MS");
-      const server = createGateway({ maxConcurrentRequests, uploadTimeoutMs });
+      const server = createGateway({ maxConcurrentRequests, maxQueuedRequests, uploadTimeoutMs });
       server.listen(port, "0.0.0.0", () => {
         console.log(JSON.stringify({ scope: "gateway", event: "listening", port,
-          max_wire_bytes: GATEWAY_BODY_LIMITS.maxWireBytes, max_concurrent_requests: maxConcurrentRequests }));
+          max_wire_bytes: GATEWAY_BODY_LIMITS.maxWireBytes, max_concurrent_requests: maxConcurrentRequests,
+          max_queued_requests: maxQueuedRequests }));
       });
       server.on("error", () => { console.error("Gateway could not start"); process.exitCode = 1; });
       const shutdown = () => {

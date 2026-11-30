@@ -2,7 +2,7 @@
   "use strict";
 
   const byId = (id) => document.getElementById(id);
-  const state = { user: null, users: [], key: null, keys: [], keyEditId: null, secret: null, revealed: false, busy: false, daily: null, minute: null, model: "gpt-6.1-sol", exampleLanguage: "curl", loaded: false, userMode: "create", view: "overview", usersLoadedAt: 0, lastRefreshAt: 0, lastRefreshAttempt: 0, stale: false, clockOffset: 0, resets: {}, remaining: {}, usageStatus: "unavailable" };
+  const state = { user: null, users: [], key: null, keys: [], keyEditId: null, secret: null, revealed: false, busy: false, daily: null, minute: null, model: "gpt-6.1-sol", exampleLanguage: "curl", loaded: false, snapshot: null, userMode: "create", view: "overview", usersLoadedAt: 0, lastRefreshAt: 0, lastRefreshAttempt: 0, stale: false, clockOffset: 0, resets: {}, remaining: {}, usageStatus: "unavailable" };
   let toastTimeout;
   let refreshPromise;
   let usersPromise;
@@ -25,9 +25,8 @@
   let modelCatalogSignature = "";
   let modelCatalog = [];
 
-  const numberFormatter = new Intl.NumberFormat("tr-TR");
-  const dateFormatter = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", year: "numeric" });
-  const formattedNumber = (number) => numberFormatter.format(number);
+  const localeTag = () => window.KlyI18n?.localeTag?.() || "tr-TR";
+  const formattedNumber = (number) => new Intl.NumberFormat(localeTag()).format(number);
   const tokenCount = (value) => Number.isSafeInteger(value) && value >= 0 ? value : null;
   const countLabel = (value) => value === null ? "—" : formattedNumber(value);
   const timestamp = (value) => {
@@ -62,7 +61,7 @@
     if (!value) return "";
     const date = new Date(value);
     if (!Number.isFinite(date.getTime())) return "";
-    return dateFormatter.format(date);
+    return new Intl.DateTimeFormat(localeTag(), { day: "numeric", month: "long", year: "numeric" }).format(date);
   };
 
   function clearSensitiveKey() {
@@ -154,6 +153,7 @@
   }
 
   function exampleFor(key, language = "curl") {
+    const greeting = (window.KlyI18n?.locale?.() || "tr") === "tr" ? "Merhaba!" : "Hello!";
     if (language === "javascript") return [
       'const response = await fetch("https://klyapi.vercel.app/api/v1/responses", {',
       '  method: "POST",',
@@ -163,7 +163,7 @@
       '  },',
       '  body: JSON.stringify({',
       `    model: "${state.model}",`,
-      '    input: "Merhaba!",',
+      `    input: ${JSON.stringify(greeting)},`,
       '    max_output_tokens: 256,',
       '  }),',
       '});',
@@ -176,7 +176,7 @@
       '',
       'payload = {',
       `    "model": "${state.model}",`,
-      '    "input": "Merhaba!",',
+      `    "input": ${JSON.stringify(greeting)},`,
       '    "max_output_tokens": 256,',
       '}',
       'request = urllib.request.Request(',
@@ -197,7 +197,7 @@
       '  -H "Content-Type: application/json" \\',
       "  -d '{",
       `    "model": "${state.model}",`,
-      '    "input": "Merhaba!",',
+      `    "input": ${JSON.stringify(greeting)},`,
       '    "max_output_tokens": 256',
       "  }'",
     ].join("\n");
@@ -295,7 +295,7 @@
   function renderModelHealth(health) {
     document.querySelectorAll(".model-observed").forEach(node => {
       const item = Array.isArray(health) ? health.find(item => item.model === node.dataset.model) : null;
-      const time = value => new Intl.DateTimeFormat("tr-TR", {dateStyle:"short",timeStyle:"short"}).format(new Date(value));
+      const time = value => new Intl.DateTimeFormat(localeTag(), {dateStyle:"short",timeStyle:"short"}).format(new Date(value));
       const lines = [];
       if (item?.last_success_at && Number.isFinite(Date.parse(item.last_success_at))) lines.push(`Hesabında son başarılı yanıt: ${time(item.last_success_at)}`);
       if (item?.last_error_at && Number.isFinite(Date.parse(item.last_error_at))) lines.push(`Son hata: ${time(item.last_error_at)}${item.last_error_code ? ` · ${item.last_error_code}` : ""}`);
@@ -371,7 +371,7 @@
     for (const id of ["receipt-time", "receipt-model", "receipt-response", "receipt-input", "receipt-output", "receipt-total"]) byId(id).textContent = "—";
     byId("receipt-time").removeAttribute("datetime");
     if (receipt) {
-      byId("receipt-time").textContent = new Intl.DateTimeFormat("tr-TR", { dateStyle: "medium", timeStyle: "medium", timeZone: "UTC" }).format(new Date(receipt.recorded_at)) + " UTC";
+      byId("receipt-time").textContent = new Intl.DateTimeFormat(localeTag(), { dateStyle: "medium", timeStyle: "medium", timeZone: "UTC" }).format(new Date(receipt.recorded_at)) + " UTC";
       byId("receipt-time").setAttribute("datetime", receipt.recorded_at);
       byId("receipt-model").textContent = receipt.model || "Bildirilmedi";
       byId("receipt-response").textContent = receipt.response_id || "Bildirilmedi";
@@ -382,6 +382,7 @@
   }
 
   function render(data) {
+    state.snapshot = data;
     synchronizeUser(data.user);
     state.keys = Array.isArray(data.keys) ? data.keys : data.key ? [data.key] : [];
     const preferred = data.api_key ? data.key?.id : state.key?.id;
@@ -725,6 +726,10 @@
     return window.KlyCodexConfig.buildConfig(state.secret || undefined, state.model);
   }
 
+  function largeCodexProfile() {
+    return window.KlyCodexConfig.buildLargeProfileConfig(state.secret || undefined, state.model);
+  }
+
   function configNotice(action) {
     return state.secret ? `Codex ayarları ${action}` : `Örnek ayarlar ${action}. KLYAPI_API_ANAHTARIN yerine kendi anahtarını ekle.`;
   }
@@ -748,6 +753,90 @@
     } finally {
       link?.remove();
       if (url) setTimeout(() => { URL.revokeObjectURL(url); downloadUrls.delete(url); }, 1000);
+    }
+  }
+
+  function downloadLargeCodexProfile() {
+    let url;
+    let link;
+    try {
+      url = URL.createObjectURL(new Blob([largeCodexProfile()], { type: "application/toml;charset=utf-8" }));
+      downloadUrls.add(url);
+      link = document.createElement("a");
+      link.href = url;
+      link.download = "klyapi-large.config.toml";
+      link.hidden = true;
+      document.body.append(link);
+      link.click();
+      toast(state.secret ? "Büyük istek profili indirildi" : "Örnek profil indirildi; kendi anahtarını ekle");
+    } catch {
+      announce("Profil indirilemedi. Kopyalama veya normal yapılandırma indirme düğmesini kullan.");
+    } finally {
+      link?.remove();
+      if (url) setTimeout(() => { URL.revokeObjectURL(url); downloadUrls.delete(url); }, 1000);
+    }
+  }
+
+  async function saveLargeCodexProfile() {
+    if (!/^kly_[A-Za-z0-9_-]{43}$/.test(String(state.secret || ""))) {
+      announce("Profili kaydetmek için önce yeni bir kişisel API anahtarı oluştur; tam anahtar yalnızca oluşturulduğu oturumda kullanılabilir.");
+      return;
+    }
+    if (typeof window.showDirectoryPicker !== "function") {
+      announce("Tarayıcın güvenli klasör kaydını desteklemiyor. Profil dosyasını indirip .codex klasörüne taşı.");
+      return;
+    }
+    try {
+      const directory = await window.showDirectoryPicker({ mode: "readwrite", id: "klyapi-codex-profile" });
+      if (directory.name !== ".codex") {
+        announce("Codex’in kullanıcı .codex klasörünü seç. Özel CODEX_HOME kullanıyorsan profil dosyasını indirip o klasöre taşı.");
+        return;
+      }
+      const filename = "klyapi-large.config.toml";
+      const handle = await directory.getFileHandle(filename, { create: true });
+      const previous = await (await handle.getFile()).text();
+      const marker = window.KlyCodexConfig.LARGE_PROFILE_MARKER;
+      if (previous && !previous.startsWith(marker)) {
+        announce(`${filename} zaten var ve bu panelin profili değil; mevcut dosyayı korudum. Başka adla indir.`);
+        return;
+      }
+      if (previous) {
+        const backup = await directory.getFileHandle(`${filename}.backup-${Date.now()}`, { create: true });
+        const backupWriter = await backup.createWritable();
+        await backupWriter.write(previous);
+        await backupWriter.close();
+      }
+      const writer = await handle.createWritable();
+      await writer.write(largeCodexProfile());
+      await writer.close();
+      announce("Profil kaydedildi; büyük geçidi şimdi uyandırıyorum. Hazır olduğunda CLI’de `codex --profile klyapi-large` ile aç.", true);
+      void wakeLargeGateway();
+    } catch (error) {
+      if (error?.name === "AbortError") return;
+      announce("Profil dosyası kaydedilemedi. İndirme düğmesini kullanıp dosyayı elle taşı.");
+    }
+  }
+
+  async function wakeLargeGateway() {
+    const button = byId("wake-large-gateway");
+    if (!button || button.disabled) return;
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 90_000);
+    try {
+      const response = await fetch("https://klyapi-large-requests.onrender.com/healthz", {
+        method: "GET", mode: "cors", credentials: "omit", cache: "no-store", headers: { Accept: "application/json" }, signal: controller.signal,
+      });
+      const health = response.ok ? await response.json() : null;
+      if (!health || health.ok !== true) throw new Error("Gateway is unavailable");
+      announce("Büyük geçit hazır. CLI’de `codex --profile klyapi-large` ile kullan; 15 dakika boşta kalırsa uyuyabilir.", true);
+    } catch {
+      announce("Profil kaydedildi; büyük geçit henüz hazır değil. Biraz sonra `codex --profile klyapi-large` ile yeniden dene.");
+    } finally {
+      clearTimeout(timeout);
+      button.disabled = false;
+      button.removeAttribute("aria-busy");
     }
   }
 
@@ -880,9 +969,9 @@
     byId("users-count").textContent = formattedNumber(state.users.length);
     const list = byId("user-list");
     list.replaceChildren();
-    const query = byId("user-search").value.trim().toLocaleLowerCase("tr-TR");
+    const query = byId("user-search").value.trim().toLocaleLowerCase(localeTag());
     const filter = byId("user-filter").value;
-    const matches = state.users.filter((user) => user.username.toLocaleLowerCase("tr-TR").includes(query)
+    const matches = state.users.filter((user) => user.username.toLocaleLowerCase(localeTag()).includes(query)
       && (filter === "all" || (filter === "active" ? user.enabled : !user.enabled)));
     byId("user-match-count").textContent = `${formattedNumber(matches.length)} / ${formattedNumber(state.users.length)} kullanıcı`;
     if (!matches.length) { list.append(element("p", "users-empty", state.users.length ? "Aramana uygun kullanıcı bulunamadı." : "Henüz kullanıcı bulunmuyor.")); return; }
@@ -1037,9 +1126,9 @@
   ];
 
   function filteredCommands() {
-    const query = byId("command-search").value.trim().toLocaleLowerCase("tr-TR");
+    const query = byId("command-search").value.trim().toLocaleLowerCase(localeTag());
     return commandViews.filter((item) => (!item.admin || state.user?.role === "admin")
-      && `${item.label} ${item.description}`.toLocaleLowerCase("tr-TR").includes(query));
+      && `${item.label} ${item.description}`.toLocaleLowerCase(localeTag()).includes(query));
   }
 
   function runCommand(view) {
@@ -1159,6 +1248,9 @@
   if (byId("copy-overview-code")) byId("copy-overview-code").addEventListener("click", () => copy(exampleFor(state.secret && state.revealed ? state.secret : "YOUR_KEY", state.exampleLanguage), "İstek örneği kopyalandı"));
   byId("copy-codex-config")?.addEventListener("click", () => copy(codexConfig(), configNotice("kopyalandı")));
   byId("download-codex-config")?.addEventListener("click", downloadCodexConfig);
+  byId("save-large-profile")?.addEventListener("click", saveLargeCodexProfile);
+  byId("download-large-profile")?.addEventListener("click", downloadLargeCodexProfile);
+  byId("wake-large-gateway")?.addEventListener("click", wakeLargeGateway);
   document.querySelectorAll("[data-copy-target]").forEach((button) => button.addEventListener("click", () => copy(byId(button.dataset.copyTarget).value, "Kopyalandı")));
   window.addEventListener("pagehide", (event) => {
     suspended = true;
@@ -1189,6 +1281,12 @@
     } else scheduleRefresh();
   });
   activity = window.KlyActivity?.init?.({ api, onTry: () => selectView("playground"), onHealth: renderModelHealth });
+  window.addEventListener("klyapi:languagechange", () => {
+    if (state.snapshot) render(state.snapshot);
+    activity?.refreshLocale?.();
+    playground?.refreshLocale?.();
+    updateExample();
+  });
   setBusy(false);
   authenticate();
 })();
