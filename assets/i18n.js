@@ -28,7 +28,7 @@
     ["Codex kurulumuna geç", "Set up Codex"], ["Yeni sürüm oluştur", "Rotate key"], ["İptal et", "Revoke"],
     ["Tüm proje anahtarlarını yönet", "Manage all project keys"], ["Günlük kota bütün proje anahtarların arasında ortaktır.", "Your daily quota is shared across project keys."],
     ["Kullanım özeti", "Usage overview"], ["Uygulama limiti:", "App limit:"], ["token", "tokens"], ["Dahili kota", "App quota"],
-    ["Kullanım kaynağı kontrol ediliyor", "Checking usage source"], ["Bekleniyor", "Pending"], ["Kalan uygulama kotası", "Remaining app quota"],
+    ["Kullanım kaynağı kontrol ediliyor", "Checking usage source"], ["Bekleniyor", "Pending"], ["Kalan uygulama kotası", "Remaining app quota"], ["Sınırsız", "Unlimited"], ["Sınırsız token kotası", "Unlimited token quota"],
     ["Sağlayıcı bakiyesi değildir", "Not provider balance"], ["Kaydedilen kullanım", "Recorded usage"],
     ["Doğrulanan giriş + çıkış", "Verified input + output"], ["Giriş tokenları", "Input tokens"], ["İsteklerin ve bağlamın", "Requests and context"],
     ["Çıkış tokenları", "Output tokens"], ["Modelin ürettiği yanıtlar", "Model responses"],
@@ -215,6 +215,130 @@
     ["Kayıt kısmi · Kullanılabilir günlük kota doğrulanamıyor", "Partial record · Remaining daily quota cannot be verified"],
     ["Kullanılabilir günlük kota doğrulanamadı", "Remaining daily quota could not be verified"], ["token uygulama kotası kaldı ·", "tokens of app quota remaining ·"],
     ["Oturum bilgisi alınamadı. Yeniden deneyebilirsin.", "Could not load your session. Try again."], ["Oturum yeniden kontrol ediliyor…", "Checking your session again…"],
+    ["FİKİRDEN ÜRETİME / KLYAPI", "FROM IDEA TO OUTPUT / KLYAPI"], ["KlyAPI anahtar paneli", "KlyAPI key dashboard"],
+    ["Konsol menüsü", "Console navigation"], ["Hızlı bağlantı", "Quick links"], ["Hizmet durumu", "Service status"],
+    ["Anahtarı kopyala", "Copy API key"], ["Token kullanımını yenile", "Refresh token usage"],
+    ["Token dağılımı henüz yüklenmedi", "Token breakdown has not loaded yet"], ["Günlük kullanılan uygulama kotası", "Daily app quota used"],
+    ["İstek sayıları", "Request counts"], ["İstek örneği dili", "Request example language"], ["Örnek isteği kopyala", "Copy request example"],
+    ["Base URL’yi kopyala", "Copy base URL"], ["Görsel üretimi", "Image generation"], ["İstek türü", "Request type"],
+    ["Örnek mesajlar", "Prompt examples"], ["Yanıtı kopyala", "Copy response"], ["Yanıtı temizle", "Clear response"],
+    ["İstek ölçümleri", "Request metrics"], ["İstek kayıtları", "Request records"], ["Başlangıç tarihi, UTC", "Start date, UTC"],
+    ["Bitiş tarihi, UTC", "End date, UTC"], ["Kullanıcı adına göre ara…", "Search by username…"],
+    ["Büyük istek Base URL’sini kopyala", "Copy large-request base URL"], ["Modeli kopyala", "Copy model"],
+    ["Yanıt süreleri ve araç desteği sağlayıcıya bağlıdır.", "Response times and tool support depend on the provider."],
+    ["Şu anda yapılandırılmış model bulunmuyor.", "No models are configured right now."], ["API kataloğu", "API catalog"],
+    ["API yolu", "API route"], ["Uyumluluk", "Compatibility"], ["Bakiye gerekli", "Balance required"],
+    ["Sunuluyor", "Available"], ["Bu modelle kur", "Set up this model"],
+    ["Hesabındaki son kullanım kontrol ediliyor…", "Checking your recent account usage…"],
+    ["Son kullanım bilgisi alınamadı. Geçmişten yeniden deneyebilirsin.", "Could not load recent usage. Try again from history."],
+    ["Saklanan geçmişte bu modelle doğrulanmış bir yanıtın henüz yok.", "There is no verified response for this model in the saved history yet."],
+    ["Bugün kaydedilen", "Recorded today"], ["Doğrulanmış kayıt yok", "No verified records"], ["En az", "At least"],
+    ["İzleme öncesindeki kullanım bu anahtara atanamaz.", "Usage from before tracking began cannot be attributed to this key."],
+    ["Henüz bir proje anahtarın yok. İlk projenin adını yazıp oluşturabilirsin.", "You don't have a project key yet. Name your first project to create one."],
+    ["Aramana uygun kullanıcı bulunamadı.", "No users match your search."], ["Henüz kullanıcı bulunmuyor.", "There are no users yet."],
+    ["YÖNETİCİ", "ADMIN"], ["Erişimi aç", "Enable access"], ["Erişimi kapat", "Disable access"],
+    ["Eşleşen bölüm yok.", "No matching sections."], ["Şifre sıfırla", "Reset password"], ["API anahtarı ve kullanım", "API keys and usage"],
+    ["API bağlantısını ve model yanıtını dene", "Test your API connection and model response"],
+    ["Kullanılabilir model bilgileri", "Available model information"], ["Codex yapılandırması ve API bağlantısı", "Codex setup and API connection"],
+    ["Proje, model, süre, hata ve token kayıtları", "Project, model, duration, error, and token records"],
+    ["Hesap ve kota yönetimi", "Account and quota management"], ["Kopyalanamadı. Yanıt metnini elle seçebilirsin.", "Could not copy. You can select the response text manually."],
+    ["Yanıt kopyalandı", "Response copied"], ["Görsel hazır", "Image ready"], ["Görsel oluşturulamadı", "Could not generate the image"],
+    ["Görsel API bağlantısı kesildi veya kurulamadı.", "The image API connection was interrupted or could not be established."],
+    ["120 saniye içinde tamamlanamadı. Yeniden deneyebilirsin.", "The request did not finish within 120 seconds. Try again."],
+    ["120 saniye içinde tamamlanamadı. Görünen metin kısmi olabilir; daha kısa bir istemle yeniden deneyebilirsin.", "The request did not finish within 120 seconds. The visible text may be incomplete; try again with a shorter prompt."],
+    ["API akışı geçerli UTF-8 içermiyor.", "The API stream contains invalid UTF-8."], ["API akışı yarım bir UTF-8 karakteriyle kesildi.", "The API stream ended in the middle of a UTF-8 character."],
+    ["API akışında geçersiz bir olay alındı.", "The API stream returned an invalid event."], ["API metin olayı geçersiz.", "The API text event is invalid."],
+    ["API olayı görüntülenemeyecek kadar büyük.", "The API event is too large to display."], ["API yanıtı geçerli bir tamamlanma olayı içermiyor.", "The API response does not contain a valid completion event."],
+    ["API yanıtı çok büyük.", "The API response is too large."], ["API geçerli bir JSON yanıtı döndürmedi.", "The API did not return a valid JSON response."],
+    ["API geçerli bir JSON görsel yanıtı döndürmedi.", "The API did not return a valid JSON image response."],
+    ["API geçerli bir görsel döndürmedi.", "The API did not return a valid image."], ["API bağlantısı kesildi veya kurulamadı.", "The API connection was interrupted or could not be established."],
+    ["Tarayıcı yanıt akışını okuyamıyor.", "Your browser cannot read the response stream."], ["Akış ayrıştırıcısı zaten kapalı.", "The stream parser is already closed."],
+    ["Katalogdan kullanılabilir bir model seç.", "Choose an available model from the catalog."], ["Çıktı sınırı 64–4096 arasında bir tam sayı olmalı.", "The output limit must be a whole number between 64 and 4096."],
+    ["Görsel istemi 1–32000 karakter olmalı.", "The image prompt must contain 1–32,000 characters."], ["İstem 1–8000 karakter olmalı.", "The prompt must contain 1–8,000 characters."],
+    ["Geçerli bir görsel kalitesi seç.", "Choose a valid image quality."], ["Geçerli bir görsel tuvali seç.", "Choose a valid image size."],
+    ["Bilgilerini kontrol et", "Check your details"], ["Bağlanıyor…", "Connecting…"], ["Hazır", "Ready"], ["Görsel hazırlanıyor…", "Preparing image…"],
+    ["Görsel üretimi durduruldu.", "Image generation was stopped."], ["Görsel üretimi zaman aşımına uğradı.", "Image generation timed out."],
+    ["Görsel alınamadı. Hata ayrıntısını kontrol et.", "Could not get the image. Check the error details."],
+    ["Model yanıtı bekleniyor…", "Waiting for model response…"], ["Sağlayıcı görünür bir metin döndürmedi.", "The provider returned no visible text."],
+    ["Yanıt geliyor…", "Receiving response…"], ["Kısmi yanıt", "Partial response"], ["Tamamlandı", "Completed"],
+    ["Zaman aşımı", "Timed out"], ["Durduruldu", "Stopped"], ["İstek tamamlanamadı", "The request could not be completed."],
+    ["Çıktı sınırına ulaşıldı. Daha kısa bir yanıt isteyebilir veya çıktı sınırını artırabilirsin.", "The output limit was reached. Ask for a shorter response or increase the output limit."],
+    ["Sağlayıcı yanıtı eksik tamamladı. Görünen metin kısmi olabilir.", "The provider returned an incomplete response. The visible text may be partial."],
+    ["Yanıt tamamlanmadan bağlantı kesildi. Görünen metin kısmi olabilir.", "The connection ended before the response was complete. The visible text may be partial."],
+    ["Görünür metin oluşmadan yanıt sınırına ulaşıldı.", "The response limit was reached before any visible text was produced."],
+    ["Test zaman aşımına uğradı.", "The test timed out."], ["Test durduruldu.", "The test was stopped."],
+    ["Yanıt alınamadı. Hata ayrıntısını kontrol et.", "Could not get a response. Check the error details."],
+    ["Gönderdiğin her test, hesabının kullanım kotasından düşer.", "Each test you send counts toward your account's usage quota."],
+    ["Sağlayıcının kullanım verisi bekleniyor; akış parçaları token sayısı değildir.", "Waiting for provider usage data; stream chunks are not token counts."],
+    ["Sağlayıcının token verisi geçersiz; sayılar gösterilmedi.", "The provider's token data is invalid; counts are hidden."],
+    ["Sağlayıcının token verisi alınamadı; kullanım sıfır kabul edilmedi.", "Could not retrieve provider token data; usage was not assumed to be zero."],
+    ["Token sayıları yalnızca sağlayıcının doğrulanmış kullanım verisinden gösterilir.", "Token counts are shown only from verified provider usage data."],
+    ["Kaynak: sağlayıcı yanıtı · Giriş + çıkış toplamı doğrulandı.", "Source: provider response · Input and output totals verified."],
+    ["İstek kayıtları okunamadı.", "Could not read request records."], ["Kayıtlar alınamadı. Yeniden deneyebilirsin.", "Could not load records. Try again."],
+    ["İstek kimliği", "Request ID"], ["Sağlayıcı yanıtı", "Provider response"], ["Yerel zaman / Kimlik", "Local time / ID"],
+    ["Proje", "Project"], ["Tokenlar doğrulanamadı", "Could not verify tokens"], ["Üretim başlamadı", "Generation did not start"],
+    ["Bu hesaba ait kaydedilmiş üretim denemeleri. Son 30 gün, hesap başına en fazla 200 ve hizmet genelinde 2000 kayıt tutulur. Önceki istekler geriye dönük oluşturulmaz; mesaj ve yanıt içeriği kaydedilmez.", "Saved generation attempts for this account. Records are kept for the last 30 days, up to 200 per account and 2,000 across the service. Older requests are not reconstructed; message and response content are not stored."],
+    ["Başlangıç tarihi bitiş tarihinden sonra olamaz.", "The start date cannot be later than the end date."],
+    ["Bu filtrelerle eşleşen kayıt yok. Tarih aralığını genişlet veya filtreleri temizle.", "No records match these filters. Expand the date range or clear the filters."],
+    ["Sonuçları filtrelemek ve dışa aktarılan kayıtları güncellemek için Filtrele’ye bas.", "Apply filters to update the results and exported records."],
+    ["Filtreler değişti. Sonuçları ve dışa aktarılacak kayıtları güncellemek için Filtrele’ye bas.", "Filters have changed. Apply them to update results and exported records."],
+    ["Saklama bilgisi yükleniyor…", "Loading retention details…"], ["Süre", "Duration"], ["Hata", "Error"],
+    ["İstek alınamadı. Yeniden deneyebilirsin.", "Could not load requests. Try again."], ["Seç", "Select"], ["Seçili", "Selected"],
+    ["Anahtar oluşturma şu anda kullanılamıyor. Biraz sonra yeniden deneyebilirsin.", "Key creation is temporarily unavailable. Try again shortly."],
+    ["Seçtiğin anahtar iptal edildi; diğer projelerin erişimi korunuyor.", "The selected key was revoked; access to your other projects is unchanged."],
+    ["Proje adı 1–48 harf, rakam, boşluk veya . _ ( ) - içermeli; anahtarın kendisini yazma.", "Project names must be 1–48 letters, numbers, spaces, or . _ ( ) -. Do not use the key itself as a name."],
+    ["Yeni şifreler eşleşmiyor.", "The new passwords do not match."], ["Sayfa artık etkin değil.", "This page is no longer active."],
+    ["İşlem sayfadan ayrıldığın için durduruldu.", "The action stopped because you left the page."],
+    ["İşlem tamamlanamadı. Biraz sonra yeniden dene.", "The action could not be completed. Try again shortly."],
+    ["Sunucu yanıtı gecikti. Yeniden deneyebilirsin.", "The server response was delayed. You can try again."],
+    ["Sunucudan geçerli bir yanıt alınamadı. Biraz sonra yeniden dene.", "The server did not return a valid response. Try again shortly."],
+    ["Panelden oluşturduğun kişisel kly_ anahtarını kullan. Kaynak sağlayıcı anahtarını buraya gir.", "Use the personal kly_ key you created in the dashboard. Do not enter your provider key here."],
+    ["Yanıt görüntülenemeyecek kadar büyük.", "The response is too large to display."],
+    ["Yeni oluşturduğun kişisel anahtar bu oturumda otomatik kullanılabilir.", "Your newly created personal key is available automatically in this session."],
+    ["Tam anahtarın tekrar gösterilmez; kaydettiğin kişisel kly_ anahtarını gir.", "The full key cannot be shown again; enter the personal kly_ key you saved."],
+    ["API bağlantısı kesildi veya kurulamadı. Görünen metin kısmi olabilir.", "The API connection was interrupted or could not be established. The visible text may be partial."],
+    ["Gerçek yanıt burada akış halinde görünecek.<br>Hazır olduğunda ilk isteğini gönder.", "The real response will stream here.<br>Send your first request when you’re ready."],
+    ["İstemi yaz, ölçü ve kaliteyi seç.<br>Görsel burada görünecek.", "Write a prompt, then choose the size and quality.<br>Your image will appear here."],
+    ["Merhaba! Tek cümleyle kendini tanıt.", "Hello! Introduce yourself in one sentence."], ["[anahtar gizlendi]", "[key redacted]"],
+    ["Kayıtlar yükleniyor…", "Loading records…"], ["Yeni isteklerin burada görünecek.", "Your new requests will appear here."],
+    ["Her proje için ayrı bir anahtar oluştur.", "Create a separate key for each project."],
+    ["Örnek ayarlar {action}. KLYAPI_API_ANAHTARIN yerine kendi anahtarını ekle.", "Example settings {action}. Replace YOUR_KLYAPI_API_KEY with your own key."],
+    ["Codex ayarları {action}", "Codex settings {action}"], [" indirildi", " downloaded"], [" kopyalandı", " copied"],
+    ["İstek alanı eksik veya geçersiz.", "A required request field is missing or invalid."],
+    ["{{name}} anahtarı iptal edilecek. Bu anahtarı kullanan uygulamalar erişimini kaybeder; diğer proje anahtarları çalışmaya devam eder. Devam edilsin mi?", "The {{name}} key will be revoked. Apps using it will lose access; other project keys will keep working. Continue?"],
+    ["{{username}} hesabının erişimi kapatılacak. Kullanıcı giriş yapamayacak ve API anahtarını kullanamayacak. Devam edilsin mi?", "Access for {{username}} will be disabled. They will not be able to sign in or use their API key. Continue?"],
+    ["Parola 8–128 karakter olmalı.", "Password must be 8–128 characters."], ["Kullanıcı adı 3–32 harf, rakam veya alt çizgi içermeli.", "Username must contain 3–32 letters, numbers, or underscores."],
+    ["Oturum açmanız gerekiyor.", "You need to sign in."], ["Hesap servisine ulaşılamıyor.", "The account service is unavailable."],
+    ["Çok fazla giriş denemesi. Biraz sonra tekrar deneyin.", "Too many sign-in attempts. Try again shortly."],
+    ["Kullanıcı adı veya parola hatalı.", "Incorrect username or password."], ["Mevcut parola hatalı.", "The current password is incorrect."],
+    ["Bu işlem için yönetici yetkisi gerekiyor.", "Administrator access is required for this action."],
+    ["Günlük kota", "Daily quota"], ["Haftalık kota", "Weekly quota"], ["Dakikalık kota", "Per-minute quota"],
+    ["Bu kullanıcı adı zaten kullanılıyor.", "This username is already taken."], ["Kullanıcı sınırına ulaşıldı.", "The user limit has been reached."],
+    ["enabled değeri boolean olmalı.", "The enabled value must be a boolean."], ["Güncellenecek alan gerekli.", "At least one field to update is required."],
+    ["Kullanıcı bulunamadı.", "User not found."], ["Yönetici hesabı buradan kapatılamaz veya parolası sıfırlanamaz.", "The administrator account cannot be disabled or have its password reset here."],
+    ["Yönetici hesabı bu işlemden korunuyor.", "The administrator account is protected from this action."], ["Kişisel anahtar", "Personal key"],
+    ["Hesabınız kullanıma kapalı veya oturum geçersiz.", "Your account is disabled or your session is invalid."],
+    ["Hesap sınırları okunamıyor.", "Could not read account limits."], ["Kullanım bilgileri okunamıyor.", "Could not read usage information."],
+    ["Anahtar adı 1–48 harf, rakam, boşluk veya . _ ( ) - içermeli.", "Key names must contain 1–48 letters, numbers, spaces, or . _ ( ) -."],
+    ["Anahtar kullanım bilgileri okunamıyor.", "Could not read key usage information."], ["En fazla 10 etkin proje anahtarı oluşturabilirsiniz.", "You can create up to 10 active project keys."],
+    ["Birden fazla anahtar var; iptal edilecek anahtarı seçin.", "Multiple keys exist; select which key to revoke."],
+    ["Geçerli bir anahtar kimliği gerekli.", "A valid key ID is required."], ["Anahtar bulunamadı.", "Key not found."],
+    ["Etkin anahtar bulunamadı.", "No active key was found."], ["Bu API anahtarının bağlı olduğu hesap kullanıma kapalı.", "The account associated with this API key is disabled."],
+    ["Token rezervasyonu pozitif tam sayı olmalı.", "The token reservation must be a positive whole number."],
+    ["Günlük ücretsiz 1 milyar token kotasında bu istek için yeterli token kalmadı.", "Not enough tokens remain in the free daily 1 billion token quota for this request."],
+    ["Anahtar kullanım bilgileri kaydedilemedi.", "Could not save key usage information."], ["Kullanım kaydedilemedi.", "Could not save usage."],
+    ["Sağlayıcı token kullanımı önceki kayıtla tutarsız.", "Provider token usage conflicts with a previous record."],
+    ["Anahtar kullanımı kaydedilemedi.", "Could not save key usage."], ["Kullanım iadesi yapılamadı.", "Could not refund usage."],
+    ["Tarih YYYY-AA-GG biçiminde olmalı.", "Date must use the YYYY-MM-DD format."], ["Geçerli bir tarih seç.", "Choose a valid date."],
+    ["Sayfa boyutu 1–100 olmalı.", "Page size must be between 1 and 100."], ["Geçersiz model veya anahtar filtresi.", "Invalid model or key filter."],
+    ["Geçersiz durum filtresi.", "Invalid status filter."], ["Başlangıç tarihi bitişten sonra olamaz.", "The start date cannot be later than the end date."],
+    ["Geçersiz dışa aktarma biçimi.", "Invalid export format."], ["Geçersiz sayfa bilgisi.", "Invalid pagination cursor."], ["Oturum geçersiz.", "The session is invalid."],
+    ["Content-Type application/json olmalı.", "Content-Type must be application/json."], ["Sıkıştırılmış istek desteklenmiyor.", "Compressed requests are not supported."],
+    ["İstek gövdesi çok büyük.", "The request body is too large."], ["Geçerli bir JSON nesnesi gerekli.", "A valid JSON object is required."],
+    ["Bu kaynaktan işlem yapılamaz.", "Requests from this origin are not allowed."], ["Desteklenmeyen anahtar alanı.", "Unsupported key field."], ["Anahtar adı gerekli.", "A key name is required."],
+    ["Anahtar servisi şu anda kullanılamıyor.", "The key service is temporarily unavailable."], ["Hesap servisine şu anda ulaşılamıyor. Lütfen tekrar deneyin.", "The account service is temporarily unavailable. Please try again."],
+    ["Son üretim testinde sağlayıcı bu model grubu için yetersiz bakiye bildirdi. Bakiye eklendikten sonra yeniden deneyebilirsin.", "In the latest generation test, the provider reported insufficient balance for this model family. Try again after adding balance."],
+    ["Şu anda kullanılabilir model yapılandırılmamış.", "No models are configured as available right now."],
   ];
 
   const trToEn = new Map(pairs);
@@ -228,14 +352,38 @@
   function dynamic(text, language) {
     let match;
     if (language === "en") {
-      if ((match = /^(\d+) aktif anahtar$/.exec(text))) return `${new Intl.NumberFormat("en-US").format(Number(match[1]))} active keys`;
-      if ((match = /^(\d+) model sunuluyor$/.exec(text))) return `${new Intl.NumberFormat("en-US").format(Number(match[1]))} models available`;
-      if ((match = /^(\d+) \/ (\d+) kullanıcı$/.exec(text))) return `${match[1]} / ${match[2]} users`;
-      if ((match = /^(\d+) kullanıcı$/.exec(text))) return `${match[1]} users`;
-      if ((match = /^(\d+) dk önce güncellendi$/.exec(text))) return `Updated ${match[1]} min ago`;
-      if ((match = /^(\d+(?:[,.]\d+)?) sn$/.exec(text))) return `${match[1]} sec`;
-      if ((match = /^(\d+) saniye sonra yeniden deneyebilirsin\.$/.exec(text))) return `Try again in ${match[1]} seconds.`;
-      if ((match = /^HTTP (\d+) · (.+)$/.exec(text))) return `HTTP ${match[1]} · ${match[2]}`;
+      if ((match = /^([\d,.]+) aktif anahtar$/.exec(text))) return `${match[1]} active keys`;
+      if ((match = /^([\d,.]+) model sunuluyor$/.exec(text))) return `${match[1]} models available`;
+      if ((match = /^([\d,.]+) \/ ([\d,.]+) kullanıcı$/.exec(text))) return `${match[1]} / ${match[2]} users`;
+      if ((match = /^([\d,.]+) kullanıcı$/.exec(text))) return `${match[1]} users`;
+      if ((match = /^([\d,.]+) dk önce güncellendi$/.exec(text))) return `Updated ${match[1]} min ago`;
+      if ((match = /^([\d,.]+(?:[,.][\d,.]+)?) sn$/.exec(text))) return `${match[1]} sec`;
+      if ((match = /^([\d,.]+) saniye sonra yeniden deneyebilirsin\.$/.exec(text))) return `Try again in ${match[1]} seconds.`;
+      if ((match = /^([\d,.]+) aktif anahtar · Tek hesap kotası$/.exec(text))) return `${match[1]} active keys · Shared account quota`;
+      if ((match = /^([\d,.]+) istek \/ dakika$/.exec(text))) return `${match[1]} requests per minute`;
+      if ((match = /^([\d,.]+) token \/ gün · uygulama kotası$/.exec(text))) return `${match[1]} tokens / day · app quota`;
+      if ((match = /^([\d,.]+) token tahmini geçici rezervasyon\. Gerçek kullanım değildir; tamamlanan isteklerin sağlayıcı sayılarıyla değiştirilir\.$/.exec(text))) return `${match[1]} tokens are an estimated temporary reservation, not actual usage; completed requests replace them with provider-reported counts.`;
+      if ((match = /^([\d,.]+) token uygulama kotası kaldı · (.+)$/.exec(text))) return `${match[1]} app quota tokens remaining · ${translate(match[2], language)}`;
+      if ((match = /^([\d,.]+) giriş · ([\d,.]+) çıkış$/.exec(text))) return `${match[1]} input · ${match[2]} output`;
+      if ((match = /^([\d,.]+) isteğin token kullanımı doğrulanamadı\.$/.exec(text))) return `${match[1]} request(s) have unverified token usage.`;
+      if ((match = /^([\d,.]+) \/ ([\d,.]+) kayıt · Saatler cihazının yerel saatinde$/.exec(text))) return `${match[1]} / ${match[2]} records · Times are shown in your device’s local timezone`;
+      if ((match = /^([\d,.]+) sa sonra yenilenir$/.exec(text))) return `${match[1]} hr until reset`;
+      if ((match = /^([\d,.]+) dk sonra yenilenir$/.exec(text))) return `${match[1]} min until reset`;
+      if ((match = /^([\d,.]+) gün sonra yenilenir$/.exec(text))) return `${match[1]} days until reset`;
+      if ((match = /^En az ([\d,.]+) token$/.exec(text))) return `At least ${match[1]} tokens`;
+      if ((match = /^En az ([\d,.]+)$/.exec(text))) return `At least ${match[1]}`;
+      if ((match = /^Kaydedilen kullanım: ([\d,.]+) giriş \+ ([\d,.]+) çıkış = ([\d,.]+) token\.$/.exec(text))) return `Recorded usage: ${match[1]} input + ${match[2]} output = ${match[3]} tokens.`;
+      if ((match = /^([\d,.]+(?:[,.][\d,.]+)?) dk$/.exec(text))) return `${match[1]} min`;
+      if ((match = /^([\d,.]+) sa(?: ([\d,.]+) dk)?$/.exec(text))) return `${match[1]} hr${match[2] ? ` ${match[2]} min` : ""}`;
+      if ((match = /^([\d,.]+) gün(?: ([\d,.]+) sa)?$/.exec(text))) return `${match[1]} day${match[2] ? ` ${match[2]} hr` : ""}`;
+      if ((match = /^Hesabında son başarılı yanıt: (.+)$/.exec(text))) return `Last successful response on your account: ${match[1]}`;
+      if ((match = /^Son hata: (.+)$/.exec(text))) return `Latest error: ${match[1]}`;
+      if ((match = /^“(.+)” anahtarı iptal edilecek\. Bu anahtarı kullanan uygulamalar erişimini kaybeder; diğer proje anahtarları çalışmaya devam eder\. Devam edilsin mi\?$/.exec(text))) return `The “${match[1]}” key will be revoked. Apps using it will lose access; other project keys will keep working. Continue?`;
+      if ((match = /^(.+) hesabının erişimi kapatılacak\. Kullanıcı giriş yapamayacak ve API anahtarını kullanamayacak\. Devam edilsin mi\?$/.exec(text))) return `Access for ${match[1]} will be disabled. They will not be able to sign in or use their API key. Continue?`;
+      if ((match = /^(.+) zaten var ve bu panelin profili değil; mevcut dosyayı korudum\. Başka adla indir\.$/.exec(text))) return `${match[1]} already exists and is not managed by this console; the existing file was kept. Download the profile under another name.`;
+      if ((match = /^Codex ayarları (indirildi|kopyalandı)$/.exec(text))) return `Codex settings ${match[1] === "indirildi" ? "downloaded" : "copied"}`;
+      if ((match = /^Örnek ayarlar (indirildi|kopyalandı)\. YOUR_KLYAPI_API_KEY yerine kendi anahtarını ekle\.$/.exec(text))) return `Example settings ${match[1] === "indirildi" ? "downloaded" : "copied"}. Replace YOUR_KLYAPI_API_KEY with your own key.`;
+      if ((match = /^HTTP ([\d,.]+) · (.+)$/.exec(text))) return `HTTP ${match[1]} · ${match[2]}`;
       if ((match = /^(.+): Şifre değiştir$/.exec(text))) return `${match[1]}: Change password`;
       if ((match = /^(.+) tarihinde oluşturuldu$/.exec(text))) return `${match[1]} created`;
       if ((match = /^Geçerlilik: (.+)$/.exec(text))) return `Expires: ${match[1]}`;
@@ -243,12 +391,36 @@
     } else {
       if ((match = /^([\d,.]+) active keys?$/.exec(text))) return `${match[1]} aktif anahtar`;
       if ((match = /^([\d,.]+) models? available$/.exec(text))) return `${match[1]} model sunuluyor`;
-      if ((match = /^(\d+) \/ (\d+) users$/.exec(text))) return `${match[1]} / ${match[2]} kullanıcı`;
-      if ((match = /^(\d+) users$/.exec(text))) return `${match[1]} kullanıcı`;
-      if ((match = /^Updated (\d+) min ago$/.exec(text))) return `${match[1]} dk önce güncellendi`;
-      if ((match = /^(\d+(?:[,.]\d+)?) sec$/.exec(text))) return `${match[1]} sn`;
-      if ((match = /^Try again in (\d+) seconds\.$/.exec(text))) return `${match[1]} saniye sonra yeniden deneyebilirsin.`;
-      if ((match = /^HTTP (\d+) · (.+)$/.exec(text))) return `HTTP ${match[1]} · ${match[2]}`;
+      if ((match = /^([\d,.]+) \/ ([\d,.]+) users$/.exec(text))) return `${match[1]} / ${match[2]} kullanıcı`;
+      if ((match = /^([\d,.]+) users$/.exec(text))) return `${match[1]} kullanıcı`;
+      if ((match = /^Updated ([\d,.]+) min ago$/.exec(text))) return `${match[1]} dk önce güncellendi`;
+      if ((match = /^([\d,.]+(?:[,.][\d,.]+)?) sec$/.exec(text))) return `${match[1]} sn`;
+      if ((match = /^Try again in ([\d,.]+) seconds\.$/.exec(text))) return `${match[1]} saniye sonra yeniden deneyebilirsin.`;
+      if ((match = /^([\d,.]+) active keys · Shared account quota$/.exec(text))) return `${match[1]} aktif anahtar · Tek hesap kotası`;
+      if ((match = /^([\d,.]+) requests per minute$/.exec(text))) return `${match[1]} istek / dakika`;
+      if ((match = /^([\d,.]+) tokens \/ day · app quota$/.exec(text))) return `${match[1]} token / gün · uygulama kotası`;
+      if ((match = /^([\d,.]+) tokens are an estimated temporary reservation, not actual usage; completed requests replace them with provider-reported counts\.$/.exec(text))) return `${match[1]} token tahmini geçici rezervasyon. Gerçek kullanım değildir; tamamlanan isteklerin sağlayıcı sayılarıyla değiştirilir.`;
+      if ((match = /^([\d,.]+) app quota tokens remaining · (.+)$/.exec(text))) return `${match[1]} token uygulama kotası kaldı · ${translate(match[2], language)}`;
+      if ((match = /^([\d,.]+) input · ([\d,.]+) output$/.exec(text))) return `${match[1]} giriş · ${match[2]} çıkış`;
+      if ((match = /^([\d,.]+) request\(s\) have unverified token usage\.$/.exec(text))) return `${match[1]} isteğin token kullanımı doğrulanamadı.`;
+      if ((match = /^([\d,.]+) \/ ([\d,.]+) records · Times are shown in your device’s local timezone$/.exec(text))) return `${match[1]} / ${match[2]} kayıt · Saatler cihazının yerel saatinde`;
+      if ((match = /^([\d,.]+) hr until reset$/.exec(text))) return `${match[1]} sa sonra yenilenir`;
+      if ((match = /^([\d,.]+) min until reset$/.exec(text))) return `${match[1]} dk sonra yenilenir`;
+      if ((match = /^([\d,.]+) days? until reset$/.exec(text))) return `${match[1]} gün sonra yenilenir`;
+      if ((match = /^At least ([\d,.]+) tokens?$/.exec(text))) return `En az ${match[1]} token`;
+      if ((match = /^At least ([\d,.]+)$/.exec(text))) return `En az ${match[1]}`;
+      if ((match = /^Recorded usage: ([\d,.]+) input \+ ([\d,.]+) output = ([\d,.]+) tokens\.$/.exec(text))) return `Kaydedilen kullanım: ${match[1]} giriş + ${match[2]} çıkış = ${match[3]} token.`;
+      if ((match = /^([\d,.]+(?:[,.][\d,.]+)?) min$/.exec(text))) return `${match[1]} dk`;
+      if ((match = /^([\d,.]+) hr(?: ([\d,.]+) min)?$/.exec(text))) return `${match[1]} sa${match[2] ? ` ${match[2]} dk` : ""}`;
+      if ((match = /^([\d,.]+) days?(?: ([\d,.]+) hr)?$/.exec(text))) return `${match[1]} gün${match[2] ? ` ${match[2]} sa` : ""}`;
+      if ((match = /^Last successful response on your account: (.+)$/.exec(text))) return `Hesabında son başarılı yanıt: ${match[1]}`;
+      if ((match = /^Latest error: (.+)$/.exec(text))) return `Son hata: ${match[1]}`;
+      if ((match = /^The “(.+)” key will be revoked\. Apps using it will lose access; other project keys will keep working\. Continue\?$/.exec(text))) return `“${match[1]}” anahtarı iptal edilecek. Bu anahtarı kullanan uygulamalar erişimini kaybeder; diğer proje anahtarları çalışmaya devam eder. Devam edilsin mi?`;
+      if ((match = /^Access for (.+) will be disabled\. They will not be able to sign in or use their API key\. Continue\?$/.exec(text))) return `${match[1]} hesabının erişimi kapatılacak. Kullanıcı giriş yapamayacak ve API anahtarını kullanamayacak. Devam edilsin mi?`;
+      if ((match = /^(.+) already exists and is not managed by this console; the existing file was kept\. Download the profile under another name\.$/.exec(text))) return `${match[1]} zaten var ve bu panelin profili değil; mevcut dosyayı korudum. Başka adla indir.`;
+      if ((match = /^Codex settings (downloaded|copied)$/.exec(text))) return `Codex ayarları ${match[1] === "downloaded" ? "indirildi" : "kopyalandı"}`;
+      if ((match = /^Example settings (downloaded|copied)\. Replace YOUR_KLYAPI_API_KEY with your own key\.$/.exec(text))) return `Örnek ayarlar ${match[1] === "downloaded" ? "indirildi" : "kopyalandı"}. YOUR_KLYAPI_API_KEY yerine kendi anahtarını ekle.`;
+      if ((match = /^HTTP ([\d,.]+) · (.+)$/.exec(text))) return `HTTP ${match[1]} · ${match[2]}`;
       if ((match = /^(.+): Change password$/.exec(text))) return `${match[1]}: Şifre değiştir`;
       if ((match = /^(.+) created$/.exec(text))) return `${match[1]} tarihinde oluşturuldu`;
       if ((match = /^Expires: (.+)$/.exec(text))) return `Geçerlilik: ${match[1]}`;
@@ -275,16 +447,19 @@
     if (next !== phrase) node.nodeValue = `${leading}${next}${trailing}`;
   }
 
+  function translateElementAttributes(element, language) {
+    if (!(element instanceof Element) || element.closest("[data-no-translate]")) return;
+    for (const attr of textAttributes) {
+      if (element.hasAttribute(attr)) element.setAttribute(attr, translate(element.getAttribute(attr), language));
+    }
+  }
+
   function apply(language) {
     document.documentElement.lang = language;
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     let node;
     while ((node = walker.nextNode())) translateTextNode(node, language);
-    for (const element of document.querySelectorAll("*")) {
-      for (const attr of textAttributes) {
-        if (element.hasAttribute(attr)) element.setAttribute(attr, translate(element.getAttribute(attr), language));
-      }
-    }
+    for (const element of document.querySelectorAll("*")) translateElementAttributes(element, language);
     document.title = translate(document.title, language);
     document.querySelectorAll('meta[name="description"]').forEach((meta) => meta.setAttribute("content", translate(meta.getAttribute("content"), language)));
     for (const button of document.querySelectorAll("[data-locale]")) {
@@ -316,11 +491,13 @@
             const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
             let child;
             while ((child = walker.nextNode())) translateTextNode(child, language);
-            for (const attr of textAttributes) if (node.hasAttribute?.(attr)) node.setAttribute(attr, translate(node.getAttribute(attr), language));
+            translateElementAttributes(node, language);
+            for (const element of node.querySelectorAll("*")) translateElementAttributes(element, language);
           }
         }
       } else if (mutation.type === "attributes" && textAttributes.includes(mutation.attributeName)) {
         const node = mutation.target;
+        if (node.closest?.("[data-no-translate]")) continue;
         const value = node.getAttribute(mutation.attributeName);
         const next = translate(value, language);
         if (next !== value) node.setAttribute(mutation.attributeName, next);

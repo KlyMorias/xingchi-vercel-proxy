@@ -10,7 +10,7 @@
   };
   function init({ api, onTry, onHealth = () => {} }) {
     const $ = id => document.getElementById(id);
-    let revision = 0, busy = false, cursor = null, rows = [], loadedAt = 0, health = [], healthAt = 0, appliedQuery = "", exporting = false;
+    let revision = 0, busy = false, cursor = null, rows = [], total = 0, loadedAt = 0, health = [], healthAt = 0, appliedQuery = "", exporting = false;
     const node = (tag, className, text) => {
       const el = document.createElement(tag);
       if (className) el.className = className;
@@ -27,10 +27,15 @@
     };
     function options(id, items, title, selected) {
       const select = $(id);
-      select.replaceChildren(node("option", "", title));
+      const empty = node("option", "", translate(title));
+      empty._localeSource = title;
+      select.replaceChildren(empty);
       select.options[0].value = "";
       for (const item of items) {
-        const option = node("option", "", typeof item === "string" ? item : item.name);
+        const label = typeof item === "string" ? item : item.name;
+        const option = node("option", "", label);
+        option.setAttribute("data-no-translate", "");
+        option._localeSource = label;
         option.value = typeof item === "string" ? item : item.id;
         select.append(option);
       }
@@ -51,32 +56,46 @@
         const detail = node("details", "request-identifiers");
         detail.append(node("summary", "", date(item.started_at)));
         const ids = node("div");
-        ids.append(node("span", "", "İstek kimliği"), node("code", "", item.id || "—"));
-        if (item.response_id) ids.append(node("span", "", "Sağlayıcı yanıtı"), node("code", "", item.response_id));
+        ids.append(node("span", "", translate("İstek kimliği")), node("code", "", item.id || "—"));
+        if (item.response_id) ids.append(node("span", "", translate("Sağlayıcı yanıtı")), node("code", "", item.response_id));
         detail.append(ids);
-        cell("Zaman / Kimlik", detail);
-        cell("Model / API", node("strong", "", item.model || "Bildirilmedi"), node("small", "", item.endpoint || "—"));
-        cell("Proje", node("strong", "", item.key_name || "Önceki anahtar"));
+        cell(translate("Zaman / Kimlik"), detail);
+        const model = node("strong", "", item.model || translate("Bildirilmedi"));
+        model.setAttribute("data-no-translate", "");
+        const endpoint = node("small", "", item.endpoint || "—");
+        endpoint.setAttribute("data-no-translate", "");
+        cell(translate("Model / API"), model, endpoint);
+        const keyName = node("strong", "", item.key_name || translate("Önceki anahtar"));
+        keyName.setAttribute("data-no-translate", "");
+        cell(translate("Proje"), keyName);
         const status = Object.hasOwn(STATUSES, item.status) ? item.status : "unknown";
-        const statusCell = cell("Durum", node("span", "request-status", translate(STATUSES[status])));
+        const statusCell = cell(translate("Durum"), node("span", "request-status", translate(STATUSES[status])));
         statusCell.firstElementChild.dataset.state = status;
         if (item.http_status) statusCell.append(node("small", "", `HTTP ${item.http_status}`));
         if (item.error_code) statusCell.append(node("code", "request-error-code", item.error_code));
-        if (item.usage_status === "unavailable") statusCell.append(node("small", "", "Tokenlar doğrulanamadı"));
-        if (item.usage_status === "not_started") statusCell.append(node("small", "", "Üretim başlamadı"));
+        if (item.usage_status === "unavailable") statusCell.append(node("small", "", translate("Tokenlar doğrulanamadı")));
+        if (item.usage_status === "not_started") statusCell.append(node("small", "", translate("Üretim başlamadı")));
         const duration = typeof item.latency_ms === "number" && Number.isFinite(item.latency_ms) && item.latency_ms >= 0
           ? item.latency_ms < 1000 ? `${Math.round(item.latency_ms)} ms` : `${(item.latency_ms / 1000).toLocaleString(localeTag(), {maximumFractionDigits: 2})} ${localeTag() === "tr-TR" ? "sn" : "sec"}` : "—";
-        cell("Süre", node("span", "", duration));
+        cell(translate("Süre"), node("span", "", duration));
         for (const [label, key] of [["Giriş", "input_tokens"], ["Çıkış", "output_tokens"], ["Toplam", "total_tokens"]]) {
           const value = node("span", "request-tokens", count(item[key]));
-          if (value.textContent === "—") value.title = "Doğrulanmış token sayısı yok; sıfır olarak kabul edilmez.";
-          cell(label, value);
+          if (value.textContent === "—") value.title = translate("Doğrulanmış token sayısı yok; sıfır olarak kabul edilmez.");
+          cell(translate(label), value);
         }
         $("activity-rows").append(row);
       }
       $("activity-table-wrap").hidden = !rows.length;
       $("activity-empty").hidden = Boolean(rows.length);
       $("activity-more").hidden = !cursor;
+    }
+    function renderCount() {
+      if (!loadedAt) return;
+      const shown = count(rows.length);
+      const all = count(total);
+      $("activity-count").textContent = localeTag() === "tr-TR"
+        ? `${shown} / ${all} kayıt · Saatler cihazının yerel saatinde`
+        : `${shown} / ${all} records · Times are shown in your device’s local timezone`;
     }
     function setBusy(value) {
       busy = value;
@@ -91,13 +110,13 @@
       $("activity-more").disabled = busy || dirty;
       $("activity-export").disabled = busy || dirty || exporting;
       $("activity-filter-status").hidden = !dirty;
-      $("activity-filter-status").textContent = dirty ? "Filtreler değişti. Sonuçları ve dışa aktarılacak kayıtları güncellemek için Filtrele’ye bas." : "";
+      $("activity-filter-status").textContent = dirty ? translate("Filtreler değişti. Sonuçları ve dışa aktarılacak kayıtları güncellemek için Filtrele’ye bas.") : "";
     }
     async function load({ more = false, force = false } = {}) {
       if (busy || (!force && !more && loadedAt && Date.now() - loadedAt < 30000)) return;
       const query = more ? new URLSearchParams(appliedQuery) : filters();
       if (query.get("from") && query.get("to") && query.get("from") > query.get("to")) {
-        $("activity-error").textContent = "Başlangıç tarihi bitiş tarihinden sonra olamaz.";
+        $("activity-error").textContent = translate("Başlangıç tarihi bitiş tarihinden sonra olamaz.");
         $("activity-error").hidden = false;
         return;
       }
@@ -107,12 +126,13 @@
       const own = ++revision;
       setBusy(true);
       $("activity-error").hidden = true;
-      if (!loadedAt) $("activity-count").textContent = "Kayıtlar yükleniyor…";
+      if (!loadedAt) $("activity-count").textContent = translate("Kayıtlar yükleniyor…");
       try {
         const data = await api(`/api/activity?${query}`);
         if (own !== revision) return;
         if (!Array.isArray(data.items)) throw new Error("İstek kayıtları okunamadı.");
         rows = more ? [...rows, ...data.items.filter(item => !rows.some(row => row.id === item.id))] : data.items;
+        total = Number.isSafeInteger(data.total) && data.total >= 0 ? data.total : rows.length;
         cursor = data.next_cursor || null;
         loadedAt = Date.now();
         const applied = new URLSearchParams(query);
@@ -120,19 +140,20 @@
         appliedQuery = applied.toString();
         options("activity-model", data.filters?.models || [], "Tüm modeller", query.get("model") || "");
         options("activity-key", data.filters?.keys || [], "Tüm projeler", query.get("key_id") || "");
-        $("activity-count").textContent = `${count(rows.length)} / ${count(data.total)} kayıt · Saatler cihazının yerel saatinde`;
-        $("activity-retention").textContent = data.retention?.notice || "Son 30 gün, hesap başına en fazla 200 kayıt saklanır.";
+        renderCount();
+        const retention = data.retention?.notice || "Son 30 gün, hesap başına en fazla 200 kayıt saklanır.";
+        $("activity-retention").textContent = translate(retention);
         const filtered = [...filters().keys()].length > 0;
-        $("activity-empty-text").textContent = filtered ? "Bu filtrelerle eşleşen kayıt yok. Tarih aralığını genişlet veya filtreleri temizle." : "Bu sürümden sonraki üretim isteklerin burada görünecek. Eski isteklerin ayrıntıları içe aktarılmaz.";
+        $("activity-empty-text").textContent = translate(filtered ? "Bu filtrelerle eşleşen kayıt yok. Tarih aralığını genişlet veya filtreleri temizle." : "Bu sürümden sonraki üretim isteklerin burada görünecek. Eski isteklerin ayrıntıları içe aktarılmaz.");
         health = Array.isArray(data.model_health) ? data.model_health : [];
         healthAt = loadedAt;
         onHealth(health);
         renderRows();
       } catch (error) {
         if (own !== revision || error.code === "page_inactive") return;
-        $("activity-error").textContent = error.message;
+        $("activity-error").textContent = translate(error.message);
         $("activity-error").hidden = false;
-        if (!loadedAt) $("activity-count").textContent = "Kayıtlar alınamadı. Yeniden deneyebilirsin.";
+        if (!loadedAt) $("activity-count").textContent = translate("Kayıtlar alınamadı. Yeniden deneyebilirsin.");
       } finally { if (own === revision) setBusy(false); }
     }
     async function loadHealth() {
@@ -160,18 +181,18 @@
         url = URL.createObjectURL(new Blob([text], {type: "text/csv;charset=utf-8"}));
         const link = node("a");
         link.href = url;
-        link.download = `klyapi-istekler-${new Date().toISOString().slice(0,10)}.csv`;
+        link.download = `${localeTag() === "tr-TR" ? "klyapi-istekler" : "klyapi-requests"}-${new Date().toISOString().slice(0,10)}.csv`;
         link.hidden = true;
         document.body.append(link);
         link.click();
         link.remove();
       } catch (error) {
-        if (error.code !== "page_inactive" && own === revision) { $("activity-error").textContent = error.message; $("activity-error").hidden = false; }
+        if (error.code !== "page_inactive" && own === revision) { $("activity-error").textContent = translate(error.message); $("activity-error").hidden = false; }
       } finally { if (url) setTimeout(() => URL.revokeObjectURL(url), 1000); exporting = false; updateDraftState(); }
     }
     function clear() {
       revision++;
-      rows = []; cursor = null; loadedAt = 0; health = []; healthAt = 0; appliedQuery = "";
+      rows = []; total = 0; cursor = null; loadedAt = 0; health = []; healthAt = 0; appliedQuery = "";
       onHealth([]);
       $("activity-filters").reset();
       options("activity-model", [], "Tüm modeller", "");
@@ -181,8 +202,8 @@
       $("activity-empty").hidden = true;
       $("activity-error").hidden = true;
       $("activity-more").hidden = true;
-      $("activity-count").textContent = "Kayıtlar yükleniyor…";
-      $("activity-retention").textContent = "Saklama bilgisi yükleniyor…";
+      $("activity-count").textContent = translate("Kayıtlar yükleniyor…");
+      $("activity-retention").textContent = translate("Saklama bilgisi yükleniyor…");
       setBusy(false);
     }
     $("activity-filters").addEventListener("submit", event => { event.preventDefault(); load({ force: true }); });
@@ -192,7 +213,14 @@
     $("activity-more").addEventListener("click", () => load({ more: true }));
     $("activity-export").addEventListener("click", exportCsv);
     $("activity-try").addEventListener("click", onTry);
-    return { load, clear, loadHealth, refreshLocale() { renderRows(); updateDraftState(); }, invalidate() { loadedAt = 0; healthAt = 0; } };
+    return { load, clear, loadHealth, refreshLocale() {
+      for (const id of ["activity-model", "activity-key"]) {
+        const select = $(id);
+        for (const option of select.options) if (option._localeSource && !option.dataset.noTranslate) option.textContent = translate(option._localeSource);
+      }
+      renderCount();
+      renderRows(); updateDraftState();
+    }, invalidate() { loadedAt = 0; healthAt = 0; } };
   }
   window.KlyActivity = Object.freeze({ init });
 })();

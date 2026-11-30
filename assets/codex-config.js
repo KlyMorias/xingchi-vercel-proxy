@@ -4,7 +4,7 @@
   else root.KlyCodexConfig = config;
 })(typeof window === "object" ? window : globalThis, function configure() {
   "use strict";
-  const PLACEHOLDER = "KLYAPI_API_ANAHTARIN";
+  const PLACEHOLDER = "YOUR_KLYAPI_API_KEY";
   const LARGE_PROFILE_MARKER = "# KLYAPI managed profile: klyapi-large";
   const LARGE_REQUEST_BASE_URL = "https://klyapi-large-requests.onrender.com/api/v1";
   const MODELS = Object.freeze(["gpt-6.1-sol", "gpt-6-astra"]);

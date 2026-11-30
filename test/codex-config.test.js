@@ -10,7 +10,7 @@ test("Codex config contains the fixed Responses provider and requested supported
   assert.match(config, /wire_api = "responses"\nrequires_openai_auth = false/);
   assert.match(config, /supports_websockets = false\nstream_idle_timeout_ms = 300000/);
   assert.match(config, /\[features\]\nimage_generation = true\ngoals = true\nenable_request_compression = false\n$/);
-  assert.match(config, /\[mcp_servers\.KlyAPIImages\]\nurl = "https:\/\/klyapi\.vercel\.app\/mcp\/images"\nhttp_headers = \{ Authorization = "Bearer KLYAPI_API_ANAHTARIN" \}\nenabled = true\nstartup_timeout_sec = 30\ntool_timeout_sec = 300\nenabled_tools = \["generate_image"\]/);
+  assert.match(config, /\[mcp_servers\.KlyAPIImages\]\nurl = "https:\/\/klyapi\.vercel\.app\/mcp\/images"\nhttp_headers = \{ Authorization = "Bearer YOUR_KLYAPI_API_KEY" \}\nenabled = true\nstartup_timeout_sec = 30\ntool_timeout_sec = 300\nenabled_tools = \["generate_image"\]/);
   for (const unsupported of ["model_catalog_url", "api_key_model_discovery", "disable_response_storage", "x-openai-actor-authorization"]) {
     assert.equal(config.includes(unsupported), false);
   }

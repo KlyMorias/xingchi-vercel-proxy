@@ -6,10 +6,11 @@
   const button = document.getElementById("login-submit");
   const message = document.getElementById("login-message");
   const toggle = document.getElementById("toggle-password");
+  const translate = (value) => window.KlyI18n?.translate?.(value) || value;
   let busy = false;
   function setPasswordVisible(visible) {
     password.type = visible ? "text" : "password";
-    toggle.setAttribute("aria-label", visible ? "Şifreyi gizle" : "Şifreyi göster");
+    toggle.setAttribute("aria-label", translate(visible ? "Şifreyi gizle" : "Şifreyi göster"));
     toggle.setAttribute("aria-pressed", String(visible));
   }
   toggle.addEventListener("click", () => setPasswordVisible(password.type === "password"));
@@ -19,7 +20,7 @@
     busy = true;
     message.hidden = true;
     button.disabled = true;
-    button.querySelector("span").textContent = "Giriş yapılıyor…";
+    button.querySelector("span").textContent = translate("Giriş yapılıyor…");
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 20000);
     try {
@@ -30,16 +31,21 @@
       password.value = "";
       window.location.replace("/key");
     } catch (error) {
-      message.textContent = error.name === "AbortError" ? "Giriş isteği zaman aşımına uğradı. Yeniden deneyebilirsin." : error.message || "Bağlantı kurulamadı. Yeniden dene.";
+      message.textContent = translate(error.name === "AbortError" ? "Giriş isteği zaman aşımına uğradı. Yeniden deneyebilirsin." : error.message || "Bağlantı kurulamadı. Yeniden dene.");
       message.hidden = false;
     } finally {
       clearTimeout(timeout);
       busy = false;
       button.disabled = false;
-      button.querySelector("span").textContent = "Giriş yap";
+      button.querySelector("span").textContent = translate("Giriş yap");
     }
   });
   fetch("/api/auth", { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } })
     .then((response) => { if (response.ok) window.location.replace("/key"); }).catch(() => {});
+  window.addEventListener("klyapi:languagechange", () => {
+    setPasswordVisible(password.type === "text");
+    if (busy) button.querySelector("span").textContent = translate("Giriş yapılıyor…");
+    else button.querySelector("span").textContent = translate("Giriş yap");
+  });
   window.addEventListener("pagehide", () => { password.value = ""; setPasswordVisible(false); });
 })();

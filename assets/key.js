@@ -2,7 +2,7 @@
   "use strict";
 
   const byId = (id) => document.getElementById(id);
-  const state = { user: null, users: [], key: null, keys: [], keyEditId: null, secret: null, revealed: false, busy: false, daily: null, minute: null, model: "gpt-6.1-sol", exampleLanguage: "curl", loaded: false, snapshot: null, userMode: "create", view: "overview", usersLoadedAt: 0, lastRefreshAt: 0, lastRefreshAttempt: 0, stale: false, clockOffset: 0, resets: {}, remaining: {}, usageStatus: "unavailable" };
+  const state = { user: null, users: [], key: null, keys: [], keyEditId: null, secret: null, revealed: false, busy: false, daily: null, unlimited: false, minute: null, model: "gpt-6.1-sol", exampleLanguage: "curl", loaded: false, snapshot: null, userMode: "create", view: "overview", usersLoadedAt: 0, lastRefreshAt: 0, lastRefreshAttempt: 0, stale: false, clockOffset: 0, resets: {}, remaining: {}, usageStatus: "unavailable" };
   let toastTimeout;
   let refreshPromise;
   let usersPromise;
@@ -26,6 +26,9 @@
   let modelCatalog = [];
 
   const localeTag = () => window.KlyI18n?.localeTag?.() || "tr-TR";
+  const translate = (value) => window.KlyI18n?.translate?.(value) || value;
+  const interpolate = (template, values) => Object.entries(values).reduce(
+    (result, [key, value]) => result.replaceAll(`{{${key}}}`, String(value)), translate(template));
   const formattedNumber = (number) => new Intl.NumberFormat(localeTag()).format(number);
   const tokenCount = (value) => Number.isSafeInteger(value) && value >= 0 ? value : null;
   const countLabel = (value) => value === null ? "—" : formattedNumber(value);
@@ -93,16 +96,19 @@
       }
     }
     state.user = user;
-    for (const id of ["sidebar-user", "account-name"]) byId(id).textContent = user.username;
+    for (const id of ["sidebar-user", "account-name"]) {
+      byId(id).dataset.noTranslate = "";
+      byId(id).textContent = user.username;
+    }
     for (const id of ["sidebar-avatar", "account-avatar"]) byId(id).textContent = user.username.slice(0, 1).toUpperCase();
-    byId("sidebar-role").textContent = user.role === "admin" ? "Yönetici" : "Kullanıcı";
+    byId("sidebar-role").textContent = translate(user.role === "admin" ? "Yönetici" : "Kullanıcı");
     byId("nav-users").hidden = user.role !== "admin";
     if (state.view === "users" && user.role !== "admin") selectView("overview", { historyMode: "replace", focus: false });
   }
 
   function announce(message, success = false) {
     const box = byId("message-box");
-    box.textContent = message;
+    box.textContent = translate(message);
     box.classList.toggle("success", success);
     box.setAttribute("role", success ? "status" : "alert");
     box.hidden = false;
@@ -117,7 +123,7 @@
   function toast(message) {
     clearTimeout(toastTimeout);
     const box = byId("toast");
-    box.querySelector("span").textContent = message;
+    box.querySelector("span").textContent = translate(message);
     box.hidden = false;
     toastTimeout = setTimeout(() => { box.hidden = true; }, 2500);
   }
@@ -210,8 +216,8 @@
     byId("reveal-key").hidden = !state.secret;
     byId("copy-key").hidden = !state.secret;
     byId("reveal-key").setAttribute("aria-pressed", String(state.revealed));
-    byId("reveal-key").setAttribute("aria-label", state.revealed ? "Anahtarı gizle" : "Anahtarı göster");
-    byId("reveal-key").title = state.revealed ? "Anahtarı gizle" : "Anahtarı göster";
+    byId("reveal-key").setAttribute("aria-label", translate(state.revealed ? "Anahtarı gizle" : "Anahtarı göster"));
+    byId("reveal-key").title = translate(state.revealed ? "Anahtarı gizle" : "Anahtarı göster");
     byId("key-setup-link").hidden = !state.secret;
     byId("key-help").classList.toggle("new-key", Boolean(state.secret));
     byId("key-help").querySelector("span").textContent = state.secret
@@ -223,9 +229,9 @@
   function renderService(service) {
     const available = service?.generation_available === true;
     byId("service-notice").classList.toggle("available", available);
-    byId("service-title").textContent = available ? "API bağlantısı yapılandırıldı" : "Sunucu ayarı bekleniyor";
-    byId("service-message").textContent = service?.message || "Model yanıtını deneme alanından kontrol edebilirsin.";
-    byId("service-tag").textContent = available ? "Tanımlı" : "Bekleniyor";
+    byId("service-title").textContent = translate(available ? "API bağlantısı yapılandırıldı" : "Sunucu ayarı bekleniyor");
+    byId("service-message").textContent = translate(service?.message || "Model yanıtını deneme alanından kontrol edebilirsin.");
+    byId("service-tag").textContent = translate(available ? "Tanımlı" : "Bekleniyor");
   }
 
   function renderModels(service) {
@@ -253,7 +259,7 @@
         const heading = element("div", "model-catalog-heading");
         heading.append(element("span", "model-catalog-icon", "G"));
         const identity = element("div");
-        identity.append(element("span", "model-status", "API kataloğu"), element("h2", "", MODEL_NAMES[id]), element("p", "", id));
+        identity.append(element("span", "model-status", "API kataloğu"), element("h2", "", MODEL_NAMES[id]), element("p", "", id, true));
         heading.append(identity, element("span", `outline-badge ${needsBalance ? "warning" : "active"}`, needsBalance ? "Bakiye gerekli" : "Sunuluyor"));
         const details = element("div", "model-catalog-meta");
         for (const [label, value] of [["API yolu", "/api/v1/responses"], ["Uyumluluk", "Responses · Chat Completions"]]) {
@@ -279,6 +285,7 @@
     byId("setup-model").disabled = !ids.length;
     byId("setup-model").value = ids.includes(state.model) ? state.model : "";
     byId("active-model-count").textContent = `${formattedNumber(ids.length)} model sunuluyor`;
+    byId("setup-selected-model").dataset.noTranslate = "";
     byId("setup-selected-model").textContent = state.model;
     byId("model-id").value = state.model;
     updateModelNote();
@@ -307,6 +314,7 @@
     if (!Object.hasOwn(MODEL_NAMES, model) || ![...byId("setup-model").options].some((option) => option.value === model)) return;
     state.model = model;
     byId("setup-model").value = model;
+    byId("setup-selected-model").dataset.noTranslate = "";
     byId("setup-selected-model").textContent = model;
     byId("model-id").value = model;
     updateModelNote();
@@ -330,7 +338,7 @@
     byId("usage-count").textContent = lowerBound(counts?.total);
     byId("input-token-count").textContent = lowerBound(counts?.input);
     byId("output-token-count").textContent = lowerBound(counts?.output);
-    byId("remaining-token-count").textContent = countLabel(remaining);
+    byId("remaining-token-count").textContent = state.unlimited ? translate("Sınırsız") : countLabel(remaining);
     byId("usage-source").textContent = valid ? "Bugün · sağlayıcının bildirdiği tokenlar" : "Kullanım kaynağı doğrulanamadı";
     byId("usage-status").textContent = partial ? "Kısmi kayıt · en az" : valid ? "Sağlayıcı kaydı doğrulandı" : "Kullanım doğrulanamadı";
     byId("usage-status").dataset.state = state.usageStatus;
@@ -340,7 +348,7 @@
       if (accounting.unknown_requests_today > 0) coverage.push(`${formattedNumber(accounting.unknown_requests_today)} isteğin token kullanımı doğrulanamadı.`);
       if (accounting.legacy_usage_unknown) coverage.push("Önceki isteklerin token ayrıntıları bilinmiyor.");
       coverage.push("Sayılar kaydedilen en az kullanımdır; kalan kota doğrulanamıyor.");
-    } else if (remaining === null) coverage.push("Kaydedilen kullanım doğrulandı; kullanılabilir günlük kota doğrulanamadı.");
+    } else if (!state.unlimited && remaining === null) coverage.push("Kaydedilen kullanım doğrulandı; kullanılabilir günlük kota doğrulanamadı.");
     byId("usage-coverage").textContent = coverage.join(" ");
     byId("usage-coverage").hidden = !coverage.length;
     byId("usage-history-link").hidden = !partial;
@@ -373,27 +381,30 @@
     if (receipt) {
       byId("receipt-time").textContent = new Intl.DateTimeFormat(localeTag(), { dateStyle: "medium", timeStyle: "medium", timeZone: "UTC" }).format(new Date(receipt.recorded_at)) + " UTC";
       byId("receipt-time").setAttribute("datetime", receipt.recorded_at);
-      byId("receipt-model").textContent = receipt.model || "Bildirilmedi";
-      byId("receipt-response").textContent = receipt.response_id || "Bildirilmedi";
+      byId("receipt-model").dataset.noTranslate = "";
+      byId("receipt-response").dataset.noTranslate = "";
+      byId("receipt-model").textContent = receipt.model || translate("Bildirilmedi");
+      byId("receipt-response").textContent = receipt.response_id || translate("Bildirilmedi");
       byId("receipt-input").textContent = formattedNumber(receipt.input_tokens);
       byId("receipt-output").textContent = formattedNumber(receipt.output_tokens);
       byId("receipt-total").textContent = formattedNumber(receipt.total_tokens);
     }
   }
 
-  function render(data) {
-    state.snapshot = data;
+  function render(data, { localeOnly = false } = {}) {
+    if (!localeOnly) state.snapshot = data;
     synchronizeUser(data.user);
     state.keys = Array.isArray(data.keys) ? data.keys : data.key ? [data.key] : [];
     const preferred = data.api_key ? data.key?.id : state.key?.id;
     const selected = state.keys.find(key => key.id === preferred) || state.keys[0] || null;
-    if (data.api_key) { clearSensitiveKey(); state.key = null; state.secret = data.api_key; state.revealed = false; }
+    if (data.api_key && !localeOnly) { clearSensitiveKey(); state.key = null; state.secret = data.api_key; state.revealed = false; }
     const keyChanged = state.key && selected && ["id", "prefix", "created_at", "expires_at"]
       .some((field) => state.key[field] !== selected[field]);
     const secretMismatch = state.secret && selected && (typeof selected.prefix !== "string"
       || !state.secret.startsWith(selected.prefix));
     if (!selected || keyChanged || secretMismatch) clearSensitiveKey();
     state.key = selected;
+    state.unlimited = data.limits?.tokens_unlimited === true;
     state.daily = tokenCount(data.limits?.daily_tokens);
     state.minute = tokenCount(data.limits?.requests_per_minute);
     renderModels(data.service);
@@ -401,13 +412,15 @@
     const serverTime = timestamp(data.usage?.server_time || data.server_time);
     state.clockOffset = Number.isFinite(serverTime) ? serverTime - Date.now() : 0;
     state.resets = { day: timestamp(data.usage?.day_resets_at) };
-    state.lastRefreshAt = Date.now();
-    state.lastRefreshAttempt = state.lastRefreshAt;
-    state.stale = false;
+    if (!localeOnly) {
+      state.lastRefreshAt = Date.now();
+      state.lastRefreshAttempt = state.lastRefreshAt;
+      state.stale = false;
+    }
 
-    byId("daily-limit").textContent = countLabel(state.daily);
-    byId("daily-token-credit").textContent = state.daily === 1000000000 ? "1 milyar" : countLabel(state.daily);
-    byId("empty-daily-limit").textContent = countLabel(state.daily);
+    byId("daily-limit").textContent = state.unlimited ? translate("Sınırsız") : countLabel(state.daily);
+    byId("daily-token-credit").textContent = state.unlimited ? translate("Sınırsız") : state.daily === 1000000000 ? "1 milyar" : countLabel(state.daily);
+    byId("empty-daily-limit").textContent = state.unlimited ? translate("Sınırsız") : countLabel(state.daily);
     byId("minute-limit").textContent = countLabel(state.minute);
     byId("model-id").value = state.model;
     renderUsage(data.usage);
@@ -419,11 +432,13 @@
     byId("key-badge").classList.toggle("active", Boolean(state.key));
 
     if (state.key) {
-      byId("selected-key-name").textContent = state.key.name || "Kişisel erişim anahtarı";
+      const keyName = byId("selected-key-name");
+      if (state.key.name) { keyName.dataset.noTranslate = ""; keyName.textContent = state.key.name; }
+      else { delete keyName.dataset.noTranslate; keyName.textContent = translate("Kişisel erişim anahtarı"); }
       const created = dateLabel(state.key.created_at);
-      byId("key-created").textContent = created ? `${created} tarihinde oluşturuldu` : "Kişisel erişim anahtarı";
+      byId("key-created").textContent = translate(created ? `${created} tarihinde oluşturuldu` : "Kişisel erişim anahtarı");
       const expires = dateLabel(state.key.expires_at);
-      byId("key-expiry").textContent = expires ? `Geçerlilik: ${expires}` : "30 gün geçerli";
+      byId("key-expiry").textContent = translate(expires ? `Geçerlilik: ${expires}` : "30 gün geçerli");
       renderSecret();
     } else {
       state.secret = null;
@@ -432,8 +447,10 @@
     }
 
     renderProjectKeys();
-    byId("access-key-name").textContent = state.key?.name || (state.key ? "Kişisel proje" : "İlk projenle başla");
-    byId("access-key-count").textContent = state.keys.length ? `${state.keys.length} aktif anahtar · Tek hesap kotası` : "Adlandırılmış anahtarını oluştur, uygulamanı bağla";
+    const accessKeyName = byId("access-key-name");
+    if (state.key?.name) { accessKeyName.dataset.noTranslate = ""; accessKeyName.textContent = state.key.name; }
+    else { delete accessKeyName.dataset.noTranslate; accessKeyName.textContent = translate(state.key ? "Kişisel proje" : "İlk projenle başla"); }
+    byId("access-key-count").textContent = translate(state.keys.length ? `${state.keys.length} aktif anahtar · Tek hesap kotası` : "Adlandırılmış anahtarını oluştur, uygulamanı bağla");
 
     renderService(data.service);
     updateUsageClock();
@@ -598,7 +615,9 @@
   async function revokeKey(target = state.key) {
     if (refreshPromise) await refreshPromise;
     if (suspended || !state.user || state.busy || !target) return;
-    const prompt = `“${target.name || "Kişisel proje"}” anahtarı iptal edilecek. Bu anahtarı kullanan uygulamalar erişimini kaybeder; diğer proje anahtarları çalışmaya devam eder. Devam edilsin mi?`;
+    const prompt = interpolate("“{{name}}” anahtarı iptal edilecek. Bu anahtarı kullanan uygulamalar erişimini kaybeder; diğer proje anahtarları çalışmaya devam eder. Devam edilsin mi?", {
+      name: target.name || translate("Kişisel proje"),
+    });
     if (!window.confirm(prompt)) return;
     clearMessage();
     setBusy(true);
@@ -643,10 +662,14 @@
   function selectProjectKey(key) {
     if (state.key?.id !== key.id) clearSensitiveKey();
     state.key = key;
-    byId("selected-key-name").textContent = key.name || "Kişisel erişim anahtarı";
+    const selectedKeyName = byId("selected-key-name");
+    if (key.name) { selectedKeyName.dataset.noTranslate = ""; selectedKeyName.textContent = key.name; }
+    else { delete selectedKeyName.dataset.noTranslate; selectedKeyName.textContent = translate("Kişisel erişim anahtarı"); }
     byId("key-created").textContent = `${dateLabel(key.created_at)} tarihinde oluşturuldu`;
     byId("key-expiry").textContent = `Geçerlilik: ${dateLabel(key.expires_at)}`;
-    byId("access-key-name").textContent = key.name || "Kişisel proje";
+    const accessKeyName = byId("access-key-name");
+    if (key.name) { accessKeyName.dataset.noTranslate = ""; accessKeyName.textContent = key.name; }
+    else { delete accessKeyName.dataset.noTranslate; accessKeyName.textContent = translate("Kişisel proje"); }
     renderSecret();
     renderProjectKeys();
     if (byId("project-keys-dialog").open) byId("project-keys-dialog").close();
@@ -656,7 +679,7 @@
     const select = byId("project-key-select");
     select.replaceChildren();
     for (const key of state.keys) {
-      const option = element("option", "", key.name || "Kişisel proje");
+      const option = element("option", "", key.name || "Kişisel proje", Boolean(key.name));
       option.value = key.id || "legacy";
       select.append(option);
     }
@@ -668,7 +691,7 @@
     for (const key of state.keys) {
       const row = element("article", "project-key-row");
       const identity = element("div", "project-key-identity");
-      identity.append(element("strong", "", key.name || "Kişisel proje"), element("code", "", `${key.prefix}••••••••`), element("small", "", `Geçerlilik: ${dateLabel(key.expires_at) || "—"}`));
+      identity.append(element("strong", "", key.name || "Kişisel proje", Boolean(key.name)), element("code", "", `${key.prefix}••••••••`, true), element("small", "", `Geçerlilik: ${dateLabel(key.expires_at) || "—"}`));
       const usage = element("div", "project-key-usage");
       const known = usageCounts(key, "_today");
       const partial = key.accounting?.status === "partial";
@@ -731,7 +754,7 @@
   }
 
   function configNotice(action) {
-    return state.secret ? `Codex ayarları ${action}` : `Örnek ayarlar ${action}. KLYAPI_API_ANAHTARIN yerine kendi anahtarını ekle.`;
+    return translate(state.secret ? `Codex ayarları ${action}` : `Örnek ayarlar ${action}. YOUR_KLYAPI_API_KEY yerine kendi anahtarını ekle.`);
   }
 
   const downloadUrls = new Set();
@@ -841,7 +864,7 @@
   }
 
   function showFormMessage(id, message) {
-    byId(id).textContent = message;
+    byId(id).textContent = translate(message);
     byId(id).hidden = false;
   }
 
@@ -882,8 +905,8 @@
       if (active) byId(id).setAttribute("aria-current", "page");
       else byId(id).removeAttribute("aria-current");
     }
-    byId("breadcrumb-page").textContent = users ? "Kullanıcılar" : models ? "Modeller" : setup ? "Kurulum" : testing ? "Deneme alanı" : history ? "İstek geçmişi" : "Genel bakış";
-    document.title = `${byId("breadcrumb-page").textContent} · KlyAPI`;
+    byId("breadcrumb-page").textContent = translate(users ? "Kullanıcılar" : models ? "Modeller" : setup ? "Kurulum" : testing ? "Deneme alanı" : history ? "İstek geçmişi" : "Genel bakış");
+    document.title = translate(`${byId("breadcrumb-page").textContent} · KlyAPI`);
     const hash = `#${view}`;
     if (historyMode !== "none" && window.location.hash !== hash) window.history[historyMode === "replace" ? "replaceState" : "pushState"](null, "", hash);
     if (changed && focus) {
@@ -949,10 +972,11 @@
     return pending;
   }
 
-  function element(tag, className, text) {
+  function element(tag, className, text, noTranslate = false) {
     const node = document.createElement(tag);
     if (className) node.className = className;
-    if (text !== undefined) node.textContent = text;
+    if (noTranslate) node.dataset.noTranslate = "";
+    if (text !== undefined) node.textContent = noTranslate ? text : translate(text);
     return node;
   }
 
@@ -960,7 +984,7 @@
     const button = element("button", "button subtle", label);
     button.type = "button";
     button.disabled = disabled;
-    if (username) button.setAttribute("aria-label", `${username}: ${label}`);
+    if (username) button.setAttribute("aria-label", translate(label));
     button.addEventListener("click", action);
     return button;
   }
@@ -981,14 +1005,14 @@
       const identity = element("div", "user-identity");
       identity.append(element("span", "user-avatar", user.username.slice(0, 1).toUpperCase()));
       const info = element("div");
-      const name = element("strong", "user-name", user.username);
+      const name = element("strong", "user-name", user.username, true);
       if (user.role === "admin") name.append(element("span", "user-role", "YÖNETİCİ"));
       info.append(name, element("span", "user-created", dateLabel(user.created_at) || "Hesap oluşturuldu"));
       identity.append(info);
       const limits = element("div", "user-limits");
-      limits.append(element("span", "", `${countLabel(tokenCount(user.daily_tokens))} token / gün · uygulama kotası`), element("span", "", `${countLabel(tokenCount(user.requests_per_minute))} istek / dakika`));
+      limits.append(element("span", "", user.tokens_unlimited ? "Sınırsız token kotası" : `${countLabel(tokenCount(user.daily_tokens))} token / gün · uygulama kotası`), element("span", "", `${countLabel(tokenCount(user.requests_per_minute))} istek / dakika`));
       const status = element("span", `user-state${user.enabled ? "" : " disabled"}`);
-      status.append(element("span"), document.createTextNode(user.enabled ? "Aktif" : "Kapalı"));
+      status.append(element("span"), document.createTextNode(translate(user.enabled ? "Aktif" : "Kapalı")));
       const own = user.username.toLowerCase() === state.user.username.toLowerCase();
       const actions = element("div", "user-actions");
       actions.append(actionButton("Hız sınırı", () => openUserDialog("quota", user), false, user.username),
@@ -1039,6 +1063,10 @@
     byId("user-quota-group").hidden = mode === "password";
     byId("user-minute").disabled = mode === "password";
     byId("user-minute").value = user?.requests_per_minute ?? 5;
+    if (byId("user-unlimited")) {
+      byId("user-unlimited").disabled = mode === "password";
+      byId("user-unlimited").checked = user?.tokens_unlimited === true;
+    }
     byId("user-dialog-title").textContent = mode === "create" ? "Kullanıcı ekle" : mode === "quota" ? "Anlık hız sınırı" : "Şifreyi sıfırla";
     byId("user-dialog-description").textContent = mode === "create" ? "Kullanıcı adı ve şifre belirle. Her hesaba günlük 1 milyar token uygulama kotası uygulanır; bu sağlayıcı bakiyesi değildir." : mode === "quota" ? "Dakikalık istek hızını güncelle. Günlük 1 milyar token uygulama kotası tüm hesaplar için aynıdır." : "Kullanıcının eski şifresi geçersiz olacak. Yeni şifreyi güvenli bir kanaldan ilet.";
     byId("save-user").textContent = mode === "create" ? "Kullanıcı oluştur" : "Değişiklikleri kaydet";
@@ -1055,6 +1083,9 @@
     if (mode !== "quota") payload.password = byId("user-password").value;
     if (mode !== "password") {
       payload.requests_per_minute = Number(byId("user-minute").value);
+      if (byId("user-unlimited") && (mode === "quota" || byId("user-unlimited").checked)) {
+        payload.tokens_unlimited = byId("user-unlimited").checked;
+      }
     }
     byId("save-user").disabled = true;
     byId("user-form-message").hidden = true;
@@ -1072,7 +1103,7 @@
 
   async function toggleUser(user) {
     if (user.role === "admin" || user.username.toLowerCase() === state.user.username.toLowerCase()) return;
-    if (user.enabled && !window.confirm(`${user.username} hesabının erişimi kapatılacak. Kullanıcı giriş yapamayacak ve API anahtarını kullanamayacak. Devam edilsin mi?`)) return;
+    if (user.enabled && !window.confirm(interpolate("{{username}} hesabının erişimi kapatılacak. Kullanıcı giriş yapamayacak ve API anahtarını kullanamayacak. Devam edilsin mi?", { username: user.username }))) return;
     try {
       await api("/api/users", "PATCH", { username: user.username, enabled: !user.enabled });
       toast(user.enabled ? "Kullanıcı erişimi kapatıldı" : "Kullanıcı erişimi açıldı");
@@ -1282,7 +1313,8 @@
   });
   activity = window.KlyActivity?.init?.({ api, onTry: () => selectView("playground"), onHealth: renderModelHealth });
   window.addEventListener("klyapi:languagechange", () => {
-    if (state.snapshot) render(state.snapshot);
+    if (state.snapshot) render(state.snapshot, { localeOnly: true });
+    if (state.user?.role === "admin" && state.view === "users") renderUsers();
     activity?.refreshLocale?.();
     playground?.refreshLocale?.();
     updateExample();

@@ -8,10 +8,11 @@
   const MODEL_IDS = Object.freeze(["gpt-6.1-sol", "gpt-6-astra"]);
   const MODEL_NAMES = Object.freeze({ "gpt-6.1-sol": "GPT 6.1 Sol", "gpt-6-astra": "GPT 6 Astra" });
   const localeTag = () => window.KlyI18n?.localeTag?.() || "tr-TR";
+  const translate = (value) => typeof window === "object" ? (window.KlyI18n?.translate?.(value) ?? value) : value;
   const PROMPT_STARTERS = Object.freeze({
-    idea: "Yeni bir uygulama fikrini; hedef kullanıcı, temel özellikler ve ilk sürüm adımlarıyla geliştir.",
-    code: "JavaScript ile bir API isteği gönderen, hata yönetimi içeren kısa bir örnek yaz.",
-    edit: "Aşağıdaki metni daha açık ve akıcı hale getir:\n\n",
+    idea: Object.freeze({ tr: "Yeni bir uygulama fikrini; hedef kullanıcı, temel özellikler ve ilk sürüm adımlarıyla geliştir.", en: "Develop a new app idea with its target users, core features, and first release steps." }),
+    code: Object.freeze({ tr: "JavaScript ile bir API isteği gönderen, hata yönetimi içeren kısa bir örnek yaz.", en: "Write a short JavaScript example that sends an API request and handles errors." }),
+    edit: Object.freeze({ tr: "Aşağıdaki metni daha açık ve akıcı hale getir:\n\n", en: "Make the following text clearer and more fluent:\n\n" }),
   });
   const MAX_EVENT_LENGTH = 2_000_000;
   const MAX_RESPONSE_LENGTH = 8_000_000;
@@ -357,9 +358,12 @@
     let imageSource = "";
     let imageFormat = "webp";
     let disposed = false;
+    let statusMessage = "Hazır";
+    let statusKind = "idle";
+    let errorMessage = "";
     const now = () => performance.now();
     function listen(node, event, listener) { node.addEventListener(event, listener); listeners.push(() => node.removeEventListener(event, listener)); }
-    function status(label, kind = "idle") { ui.status.textContent = label; ui.status.dataset.state = kind; }
+    function status(label, kind = "idle") { statusMessage = label; statusKind = kind; ui.status.textContent = translate(label); ui.status.dataset.state = kind; }
     function renderMetrics() {
       const seconds = localeTag() === "tr-TR" ? "sn" : "sec";
       ui.elapsed.textContent = started ? `${((busy ? now() - started : elapsed) / 1000).toFixed(1)} ${seconds}` : "—";
@@ -368,11 +372,11 @@
       ui["input-tokens"].textContent = inputTokens === null ? "—" : new Intl.NumberFormat(localeTag()).format(inputTokens);
       ui["total-tokens"].textContent = totalTokens === null ? "—" : new Intl.NumberFormat(localeTag()).format(totalTokens);
       ui["usage-source"].dataset.state = usageStatus;
-      ui["usage-source"].textContent = usageStatus === "reported" ? "Kaynak: sağlayıcı yanıtı · Giriş + çıkış toplamı doğrulandı."
+      ui["usage-source"].textContent = translate(usageStatus === "reported" ? "Kaynak: sağlayıcı yanıtı · Giriş + çıkış toplamı doğrulandı."
         : usageStatus === "pending" ? "Sağlayıcının kullanım verisi bekleniyor; akış parçaları token sayısı değildir."
           : usageStatus === "invalid" ? "Sağlayıcının token verisi geçersiz; sayılar gösterilmedi."
             : usageStatus === "unavailable" ? "Sağlayıcının token verisi alınamadı; kullanım sıfır kabul edilmedi."
-              : "Token sayıları yalnızca sağlayıcının doğrulanmış kullanım verisinden gösterilir.";
+              : "Token sayıları yalnızca sağlayıcının doğrulanmış kullanım verisinden gösterilir.");
     }
     function renderOutput() {
       animation = undefined;
@@ -400,6 +404,21 @@
       if (toggle) toggle.disabled = value;
       ui.form.setAttribute("aria-busy", String(value));
     }
+    function renderModeLabels() {
+      const isImage = mode === "image";
+      if (imageUi.formTitle) imageUi.formTitle.textContent = translate(isImage ? "Görsel oluştur" : "İstek oluştur");
+      if (imageUi.formNote) imageUi.formNote.textContent = translate(isImage ? "GPT Image 2 ile tek bir görsel üret." : "Kullanım, giriş ve çıkış tokenlarıyla hesaplanır.");
+      if (imageUi.sendLabel) imageUi.sendLabel.textContent = translate(isImage ? "Görsel oluştur" : "İstek gönder");
+      if (imageUi.submitNote) imageUi.submitNote.textContent = translate(isImage ? "Görsel sağlayıcısı sunucuda güvenli biçimde çağrılır." : "İstekler aynı KlyAPI bağlantısından geçer.");
+      imageUi.submitNote?.classList.toggle("playground-submit-note-image", isImage);
+      if (imageUi.responseTitle) imageUi.responseTitle.textContent = translate(isImage ? "Üretilen görsel" : "Model yanıtı");
+      if (imageUi.imagePreview) imageUi.imagePreview.alt = translate("Üretilen görsel");
+      if (ui["first-token-label"]) ui["first-token-label"].textContent = translate(isImage ? "İlk görsel" : "İlk metin");
+      if (imageUi.emptyTitle) imageUi.emptyTitle.textContent = translate(isImage ? "Bir fikirle başla" : "Bir mesajla başla");
+      if (imageUi.emptyNote) imageUi.emptyNote.innerHTML = translate(isImage ? "İstemi yaz, ölçü ve kaliteyi seç.<br>Görsel burada görünecek." : "Gerçek yanıt burada akış halinde görünecek.<br>Hazır olduğunda ilk isteğini gönder.");
+      ui.prompt.maxLength = isImage ? 32000 : 8000;
+      ui.prompt.placeholder = translate(isImage ? "Örn. Siyah beyaz, sinematik ışıkta uçakta uçan bir kedi…" : "Bir fikir, bir soru, bir başlangıç…");
+    }
     function setMode(next) {
       if (busy || !["text", "image"].includes(next)) return;
       const changed = mode !== next;
@@ -411,35 +430,29 @@
       imageUi.modeImage?.setAttribute("aria-selected", String(isImage));
       imageUi.imageOptions && (imageUi.imageOptions.hidden = !isImage);
       if (document.querySelectorAll) document.querySelectorAll("[data-playground-text-only]").forEach((node) => { node.hidden = isImage; });
-      if (imageUi.formTitle) imageUi.formTitle.textContent = isImage ? "Görsel oluştur" : "İstek oluştur";
-      if (imageUi.formNote) imageUi.formNote.textContent = isImage ? "GPT Image 2 ile tek bir görsel üret." : "Kullanım, giriş ve çıkış tokenlarıyla hesaplanır.";
-      if (imageUi.sendLabel) imageUi.sendLabel.textContent = isImage ? "Görsel oluştur" : "İstek gönder";
-      if (imageUi.submitNote) imageUi.submitNote.textContent = isImage ? "Görsel sağlayıcısı sunucuda güvenli biçimde çağrılır." : "İstekler aynı KlyAPI bağlantısından geçer.";
-      imageUi.submitNote?.classList.toggle("playground-submit-note-image", isImage);
-      if (imageUi.responseTitle) imageUi.responseTitle.textContent = isImage ? "Üretilen görsel" : "Model yanıtı";
-      if (ui["first-token-label"]) ui["first-token-label"].textContent = isImage ? "İlk görsel" : "İlk metin";
-      if (imageUi.emptyTitle) imageUi.emptyTitle.textContent = isImage ? "Bir fikirle başla" : "Bir mesajla başla";
-      if (imageUi.emptyNote) imageUi.emptyNote.innerHTML = isImage ? "İstemi yaz, ölçü ve kaliteyi seç.<br>Görsel burada görünecek." : "Gerçek yanıt burada akış halinde görünecek.<br>Hazır olduğunda ilk isteğini gönder.";
+      renderModeLabels();
       if (changed) clearResult();
-      ui.prompt.maxLength = isImage ? 32000 : 8000;
-      ui.prompt.placeholder = isImage ? "Örn. Siyah beyaz, sinematik ışıkta uçakta uçan bir kedi…" : "Bir fikir, bir soru, bir başlangıç…";
-      if (!isImage) ui.prompt.value = ui.prompt.value || "Merhaba! Tek cümleyle kendini tanıt.";
+      if (!isImage) ui.prompt.value = ui.prompt.value || translate("Merhaba! Tek cümleyle kendini tanıt.");
       status(isImage ? "Görsel hazır" : "Hazır", "idle");
       renderOutput();
       setBusy(false);
     }
-    function showError(message) { ui.error.textContent = safeMessage(message); ui.error.hidden = false; }
+    function showError(message) {
+      errorMessage = safeMessage(message);
+      ui.error.textContent = translate(errorMessage).replaceAll("[anahtar gizlendi]", translate("[anahtar gizlendi]"));
+      ui.error.hidden = false;
+    }
     function updateKeyNote() {
       const available = keyPattern.test(String(getKey() || ""));
-      ui["key-note"].textContent = ui.key.value.trim() ? "Bu anahtar yalnızca bu sayfa açıkken bellekte tutulur."
+      ui["key-note"].textContent = translate(ui.key.value.trim() ? "Bu anahtar yalnızca bu sayfa açıkken bellekte tutulur."
         : available ? "Yeni oluşturduğun kişisel anahtar bu oturumda otomatik kullanılabilir."
-          : "Tam anahtarın tekrar gösterilmez; kaydettiğin kişisel kly_ anahtarını gir.";
+          : "Tam anahtarın tekrar gösterilmez; kaydettiğin kişisel kly_ anahtarını gir.");
     }
     function updateModelNote() {
       const selected = models.find((model) => model.id === ui.model.value);
       const warning = selected?.availability === "balance_required";
-      ui["model-note"].textContent = warning ? selected.note || "Son testte sağlayıcı bu model grubu için yetersiz bakiye bildirdi."
-        : "Gönderdiğin her test, hesabının kullanım kotasından düşer.";
+      ui["model-note"].textContent = warning ? selected.note || translate("Son testte sağlayıcı bu model grubu için yetersiz bakiye bildirdi.")
+        : translate("Gönderdiğin her test, hesabının kullanım kotasından düşer.");
       ui["model-note"].classList.toggle("warning", Boolean(warning));
     }
     function setModels(offered = getModels()) {
@@ -453,7 +466,8 @@
       for (const model of models) {
         const option = document.createElement("option");
         option.value = model.id;
-        option.textContent = MODEL_NAMES[model.id] + (model.availability === "balance_required" ? " · Bakiye gerekli" : "");
+        option.textContent = MODEL_NAMES[model.id] + (model.availability === "balance_required" ? ` · ${translate("Bakiye gerekli")}` : "");
+        option.dataset.noTranslate = "";
         ui.model.append(option);
       }
       if (models.some((model) => model.id === selected)) ui.model.value = selected;
@@ -472,7 +486,7 @@
       if (controller && busy) { abortReason = "user"; controller.abort(); }
       ui.key.value = "";
       ui.key.type = "password";
-      if (toggle) { toggle.setAttribute("aria-pressed", "false"); toggle.setAttribute("aria-label", "Anahtarı göster"); }
+      if (toggle) { toggle.setAttribute("aria-pressed", "false"); toggle.setAttribute("aria-label", translate("Anahtarı göster")); }
       updateKeyNote();
     }
     function clearResult() {
@@ -489,20 +503,21 @@
       elapsed = 0;
       ui.error.hidden = true;
       ui.error.textContent = "";
+      errorMessage = "";
       status("Hazır", "idle");
       renderOutput();
     }
     async function runImage(event) {
       event.preventDefault();
       if (busy || disposed) return;
-      ui.error.hidden = true; ui.error.textContent = "";
+      ui.error.hidden = true; ui.error.textContent = ""; errorMessage = "";
       const key = ui.key.value.trim() || String(getKey() || "");
       let payload;
       try { payload = validateImageInput({ key, prompt: ui.prompt.value, size: imageUi.imageSize?.value || "1024x1024", quality: imageUi.imageQuality?.value || "medium" }); }
       catch (error) { showError(error.message); status("Bilgilerini kontrol et", "error"); return; }
       controller = new AbortController(); abortReason = ""; output = ""; imageSource = ""; imageFormat = "webp";
       tokens = null; inputTokens = null; totalTokens = null; usageStatus = "pending"; firstToken = null; elapsed = 0; started = now();
-      ui.empty.textContent = "Görsel hazırlanıyor…"; setBusy(true); status("Görsel hazırlanıyor…", "loading"); renderOutput();
+      ui.empty.textContent = translate("Görsel hazırlanıyor…"); setBusy(true); status("Görsel hazırlanıyor…", "loading"); renderOutput();
       ticker = setInterval(renderMetrics, 250); timeout = setTimeout(() => { abortReason = "timeout"; controller.abort(); }, TIMEOUT_MS);
       let outcome = "error";
       try {
@@ -518,7 +533,7 @@
         else { status("Görsel oluşturulamadı", "error"); showError(error.code ? error.message : "Görsel API bağlantısı kesildi veya kurulamadı."); }
       } finally {
         clearTimeout(timeout); clearInterval(ticker); elapsed = now() - started; setBusy(false); if (usageStatus === "pending") usageStatus = "unavailable";
-        if (!imageSource) ui.empty.textContent = outcome === "cancelled" ? "Görsel üretimi durduruldu." : outcome === "timeout" ? "Görsel üretimi zaman aşımına uğradı." : "Görsel alınamadı. Hata ayrıntısını kontrol et.";
+        if (!imageSource) ui.empty.textContent = translate(outcome === "cancelled" ? "Görsel üretimi durduruldu." : outcome === "timeout" ? "Görsel üretimi zaman aşımına uğradı." : "Görsel alınamadı. Hata ayrıntısını kontrol et.");
         renderOutput();
         try { onComplete({ status: outcome, model: "gpt-image-2", usageStatus, usage: usageStatus === "reported" ? { input_tokens: inputTokens, output_tokens: tokens, total_tokens: totalTokens } : null }); } catch { /* Keep visual output if dashboard refresh fails. */ }
       }
@@ -529,6 +544,7 @@
       if (busy || disposed) return;
       ui.error.hidden = true;
       ui.error.textContent = "";
+      errorMessage = "";
       const key = ui.key.value.trim() || String(getKey() || "");
       let payload;
       try {
@@ -544,7 +560,7 @@
       firstToken = null;
       elapsed = 0;
       started = now();
-      ui.empty.textContent = "Model yanıtı bekleniyor…";
+      ui.empty.textContent = translate("Model yanıtı bekleniyor…");
       setBusy(true);
       status("Bağlanıyor…", "loading");
       renderOutput();
@@ -572,7 +588,7 @@
             ? "Çıktı sınırına ulaşıldı. Daha kısa bir yanıt isteyebilir veya çıktı sınırını artırabilirsin."
             : "Sağlayıcı yanıtı eksik tamamladı. Görünen metin kısmi olabilir.");
         } else status("Tamamlandı", "complete");
-        if (!output) ui.empty.textContent = "Sağlayıcı görünür bir metin döndürmedi.";
+        if (!output) ui.empty.textContent = translate("Sağlayıcı görünür bir metin döndürmedi.");
       } catch (error) {
         if (controller.signal.aborted) {
           outcome = abortReason === "timeout" ? "timeout" : "cancelled";
@@ -589,10 +605,10 @@
         elapsed = now() - started;
         setBusy(false);
         if (usageStatus === "pending") usageStatus = "unavailable";
-        if (!output) ui.empty.textContent = outcome === "completed" ? "Sağlayıcı görünür bir metin döndürmedi."
+        if (!output) ui.empty.textContent = translate(outcome === "completed" ? "Sağlayıcı görünür bir metin döndürmedi."
           : outcome === "incomplete" ? "Görünür metin oluşmadan yanıt sınırına ulaşıldı."
             : outcome === "cancelled" ? "Test durduruldu."
-              : outcome === "timeout" ? "Test zaman aşımına uğradı." : "Yanıt alınamadı. Hata ayrıntısını kontrol et.";
+              : outcome === "timeout" ? "Test zaman aşımına uğradı." : "Yanıt alınamadı. Hata ayrıntısını kontrol et.");
         renderOutput();
         try { onComplete({ status: outcome, model: payload.model, usageStatus,
           usage: usageStatus === "reported" ? { input_tokens: inputTokens, output_tokens: tokens, total_tokens: totalTokens } : null }); } catch { /* A dashboard refresh must not change the test result. */ }
@@ -603,7 +619,8 @@
     if (imageUi.modeImage) listen(imageUi.modeImage, "click", () => setMode("image"));
     for (const starter of starters) listen(starter, "click", () => {
       if (busy || disposed || !Object.hasOwn(PROMPT_STARTERS, starter.dataset.playgroundPrompt)) return;
-      ui.prompt.value = PROMPT_STARTERS[starter.dataset.playgroundPrompt];
+      const language = window.KlyI18n?.locale?.() || "tr";
+      ui.prompt.value = PROMPT_STARTERS[starter.dataset.playgroundPrompt][language === "en" ? "en" : "tr"];
       ui.prompt.focus();
     });
     listen(ui.stop, "click", () => { if (busy) { abortReason = "user"; controller.abort(); } });
@@ -613,12 +630,12 @@
       const visible = ui.key.type === "password";
       ui.key.type = visible ? "text" : "password";
       toggle.setAttribute("aria-pressed", String(visible));
-      toggle.setAttribute("aria-label", visible ? "Anahtarı gizle" : "Anahtarı göster");
+      toggle.setAttribute("aria-label", translate(visible ? "Anahtarı gizle" : "Anahtarı göster"));
     });
     listen(ui.copy, "click", async () => {
       if (!output) return;
-      try { await navigator.clipboard.writeText(output); onAnnounce("Yanıt kopyalandı"); }
-      catch { onAnnounce("Kopyalanamadı. Yanıt metnini elle seçebilirsin."); }
+      try { await navigator.clipboard.writeText(output); onAnnounce(translate("Yanıt kopyalandı")); }
+      catch { onAnnounce(translate("Kopyalanamadı. Yanıt metnini elle seçebilirsin.")); }
     });
     listen(ui.clear, "click", () => { if (!busy) clearResult(); });
     listen(window, "pagehide", clearKey);
@@ -632,7 +649,14 @@
     setBusy(false);
     status("Hazır", "idle");
     renderOutput();
-    return Object.freeze({ setModels, setSelectedModel, setMode, refreshLocale() { setMode(mode); renderMetrics(); updateKeyNote(); updateModelNote(); }, clearKey, clear: clearResult, dispose() {
+    return Object.freeze({ setModels, setSelectedModel, setMode, refreshLocale() {
+      renderModeLabels(); renderMetrics(); updateKeyNote(); updateModelNote(); status(statusMessage, statusKind);
+      for (const option of ui.model.options) {
+        const selected = models.find((model) => model.id === option.value);
+        if (selected) option.textContent = MODEL_NAMES[selected.id] + (selected.availability === "balance_required" ? ` · ${translate("Bakiye gerekli")}` : "");
+      }
+      if (errorMessage && !ui.error.hidden) ui.error.textContent = translate(errorMessage).replaceAll("[anahtar gizlendi]", translate("[anahtar gizlendi]"));
+    }, clearKey, clear: clearResult, dispose() {
       if (disposed) return;
       disposed = true;
       clearKey();
