@@ -62,8 +62,10 @@
 .editorial-console .large-profile-command code{color:#ddd;font:10px var(--mono)}
 @media(max-width:600px){.editorial-console .large-profile-panel{padding:18px}.editorial-console .large-profile-panel .codex-actions{flex-direction:column}.editorial-console .large-profile-panel .codex-actions .button{width:100%}}
 /* English-first locale switch */
-.locale-switch{display:inline-flex;align-items:center;gap:2px;padding:2px;border:1px solid #ffffff18;border-radius:7px;background:#0f1010}
-.locale-switch button{min-width:28px;padding:4px 6px;border:0;border-radius:5px;background:transparent;color:#777;font:10px var(--mono);cursor:pointer;transition:color .16s ease,background .16s ease}
-.locale-switch button:hover{color:#eee}.locale-switch button[aria-pressed=true]{background:#d8f47f;color:#18210f}
-.login-editorial .locale-switch{position:absolute;top:31px;right:42px}.login-editorial .auth-header .locale-switch{margin-left:auto}
-@media(max-width:780px){.login-editorial .locale-switch{top:24px;right:24px}.editorial-console .locale-switch{margin-left:2px}.editorial-console .account-controls{gap:7px}}
+.locale-switch{display:inline-flex;align-items:center;flex-shrink:0;gap:2px;padding:2px;border:1px solid #ffffff20;border-radius:6px;background:#111}
+.locale-switch button{min-width:28px;padding:4px 6px;border:0;border-radius:4px;background:transparent;color:#858585;font:10px var(--mono);cursor:pointer;transition:color .16s ease,background .16s ease}
+.locale-switch button:hover{color:#fff}.locale-switch button:focus-visible{outline:1px solid #fff;outline-offset:2px}.locale-switch button[aria-pressed=true]{background:#eee;color:#111}
+.editorial-console .account-controls .locale-switch{margin-inline:4px 6px}
+.login-editorial .auth-header .locale-switch{position:static;margin-left:0}
+@media(max-width:780px){.editorial-console .account-controls{gap:7px}}
+@media(max-width:520px){.login-editorial .auth-header{gap:12px}.login-editorial .auth-header-label{display:none}.login-editorial .auth-header .locale-switch{margin-left:auto}.editorial-console .account-controls .locale-switch{margin-inline:0 3px}}
