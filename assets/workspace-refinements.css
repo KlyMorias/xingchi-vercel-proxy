@@ -70,3 +70,9 @@
 @media(max-width:780px){.editorial-console .account-controls{gap:7px}}
 @media(max-width:520px){.login-editorial .auth-header{gap:12px}.login-editorial .auth-header-label{display:none}.login-editorial .auth-header .locale-switch{margin-left:auto}.editorial-console .account-controls .locale-switch{margin-inline:0 3px}}
 .checkbox-field{display:flex;align-items:center;gap:8px;margin-top:12px;color:var(--text,#eaeaea);font-size:12px;line-height:1.4}.checkbox-field input{width:15px;height:15px;accent-color:#f4f4f4}.checkbox-field:has(input:disabled){opacity:.55}
+
+/* Keep the desktop sidebar scrollable without showing its scrollbar. */
+@media (min-width:1181px) {
+  .editorial-console .site-header { scrollbar-width: none; -ms-overflow-style: none; }
+  .editorial-console .site-header::-webkit-scrollbar { display: none; }
+}
