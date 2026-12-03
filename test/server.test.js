@@ -248,7 +248,7 @@ test("oversized Content-Length and actual chunked bytes return readable 413 JSON
 test("only exact public API aliases and the health endpoint are exposed", async (t) => {
   let reservations = 0;
   const { port } = await listen(t, { store: store({ reserve: async (_key, options) => {
-    assert.equal(options.consumeDaily, false); reservations++; return { ok: true };
+    assert.equal(options.consumeDaily, false); reservations++; return { ok: true, catalog: { object: "list", data: [] } };
   } }) });
   global.fetch = async () => assert.fail("model lists and blocked paths must not call the provider");
   const health = await request(port, { path: "/healthz", method: "GET", body: "" });

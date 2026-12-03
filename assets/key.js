@@ -21,9 +21,23 @@
   const requestControllers = new Set();
   const AUTO_REFRESH_MS = 60000;
   const USER_CACHE_MS = 30000;
-  const MODEL_NAMES = Object.freeze({ "gpt-6.1-sol": "GPT 6.1 Sol", "gpt-6-astra": "GPT 6 Astra" });
+  const MODEL_NAMES = Object.freeze({ "gpt-6.1-sol": "GPT 6.1 Sol", "gpt-6-astra": "GPT 6 Astra", "gpt-6.2-sol": "GPT 6.2 Sol", "gpt-6.2-astra": "GPT 6.2 Astra" });
+  // Keep this guide deliberately conservative: these are the routes exposed by
+  // this console. Image generation is a separate GPT Image 2 tool, and image
+  // editing is not enabled because the configured provider rejected that route.
+  const MODEL_CAPABILITIES = Object.freeze({
+    textRoutes: "/api/v1/responses · /api/v1/chat/completions · /api/v1/messages",
+    textModes: "Responses · Chat Completions · Messages",
+    imageGeneration: "GPT Image 2 · ayrı araç",
+    imageEditing: "Şu an desteklenmiyor",
+  });
   let modelCatalogSignature = "";
   let modelCatalog = [];
+  let modelAccess = null;
+  let modelAccessRequest = null;
+  let modelAccessMessage = "";
+  let modelAccessError = false;
+  const NO_TEXT_MODELS = "Şu anda kullanılabilir metin modeli yok.";
 
   const localeTag = () => window.KlyI18n?.localeTag?.() || "tr-TR";
   const translate = (value) => window.KlyI18n?.translate?.(value) || value;
@@ -96,6 +110,10 @@
       }
     }
     state.user = user;
+    if (changed) {
+      clearModelAccess();
+      if (state.view === "models") loadModelAccess();
+    }
     for (const id of ["sidebar-user", "account-name"]) {
       byId(id).dataset.noTranslate = "";
       byId(id).textContent = user.username;
@@ -139,8 +157,9 @@
 
   function updateExample() {
     const key = state.secret && state.revealed ? state.secret : "YOUR_KEY";
-    byId("code-example").textContent = exampleFor(key);
-    if (byId("overview-code")) byId("overview-code").textContent = exampleFor(key, state.exampleLanguage);
+    const unavailable = translate(NO_TEXT_MODELS);
+    byId("code-example").textContent = state.model ? exampleFor(key) : unavailable;
+    if (byId("overview-code")) byId("overview-code").textContent = state.model ? exampleFor(key, state.exampleLanguage) : unavailable;
     const language = { curl: ["cURL", "quickstart.sh"], javascript: ["JavaScript", "quickstart.mjs"], python: ["Python", "quickstart.py"] }[state.exampleLanguage];
     if (byId("example-language-tag")) byId("example-language-tag").textContent = language[0];
     const file = byId("example-file");
@@ -154,8 +173,10 @@
     // requiring a second "reveal" click; the surrounding setup panel warns
     // that this file contains the personal key. Keep request examples masked
     // until the user explicitly reveals the key.
-    if (byId("codex-config")) byId("codex-config").textContent = window.KlyCodexConfig.buildConfig(
-      state.secret || undefined, state.model);
+    if (byId("codex-config")) byId("codex-config").textContent = state.model ? codexConfig() : unavailable;
+    for (const id of ["copy-example", "copy-overview-code", "copy-codex-config", "download-codex-config", "save-large-profile", "download-large-profile", "copy-model-id"]) {
+      if (byId(id)) byId(id).disabled = !state.model;
+    }
   }
 
   function exampleFor(key, language = "curl") {
@@ -239,9 +260,10 @@
     const ids = [...new Set(offered.map((model) => model?.id).filter((id) => Object.hasOwn(MODEL_NAMES, id)))];
     modelCatalog = ids.map((id) => {
       const item = offered.find((model) => model?.id === id);
-      return { id, availability: item?.availability === "balance_required" ? "balance_required" : "configured", note: typeof item?.note === "string" ? item.note.slice(0, 300) : "" };
+      return { id, name: MODEL_NAMES[id], availability: item?.availability === "balance_required" ? "balance_required" : "configured",
+        note: typeof item?.note === "string" ? item.note.slice(0, 300) : "" };
     });
-    if (!ids.includes(state.model)) state.model = ids[0] || "gpt-6.1-sol";
+    if (!ids.includes(state.model)) state.model = ids[0] || "";
     const signature = JSON.stringify(modelCatalog);
     if (modelCatalogSignature !== signature || !byId("model-catalog").dataset.loaded) {
       modelCatalogSignature = signature;
@@ -251,42 +273,44 @@
       byId("setup-model").replaceChildren();
       for (const id of ids) {
         const item = modelCatalog.find((model) => model.id === id);
+        const displayName = item.name || id;
         const needsBalance = item.availability === "balance_required";
-        const option = element("option", "", `${MODEL_NAMES[id]}${needsBalance ? " · Bakiye gerekli" : ""}`);
-        option.value = id;
-        byId("setup-model").append(option);
         const card = element("article", "model-catalog-card panel");
         const heading = element("div", "model-catalog-heading");
         heading.append(element("span", "model-catalog-icon", "G"));
         const identity = element("div");
-        identity.append(element("span", "model-status", "API kataloğu"), element("h2", "", MODEL_NAMES[id]), element("p", "", id, true));
+        identity.append(element("span", "model-status", "API kataloğu"), element("h2", "", displayName), element("p", "", id, true));
         heading.append(identity, element("span", `outline-badge ${needsBalance ? "warning" : "active"}`, needsBalance ? "Bakiye gerekli" : "Sunuluyor"));
         const details = element("div", "model-catalog-meta");
-        for (const [label, value] of [["API yolu", "/api/v1/responses"], ["Uyumluluk", "Responses · Chat Completions"]]) {
+        for (const [label, value] of [["API yolları", MODEL_CAPABILITIES.textRoutes], ["Metin", MODEL_CAPABILITIES.textModes],
+          ["Görsel üretimi", MODEL_CAPABILITIES.imageGeneration], ["Görsel düzenleme", MODEL_CAPABILITIES.imageEditing]]) {
           const item = element("div");
           item.append(element("span", "", label), element("code", "", value));
           details.append(item);
         }
         const use = element("button", "button subtle", "Bu modelle kur");
         use.type = "button";
-        use.addEventListener("click", () => { setModel(id); selectView("setup"); });
         const footer = element("div", "model-catalog-note");
+        const option = element("option", "", `${displayName}${needsBalance ? " · Bakiye gerekli" : ""}`);
+        option.value = id;
+        byId("setup-model").append(option);
+        use.addEventListener("click", () => { setModel(id); selectView("setup"); });
         const tryModel = element("button", "button subtle", "Modeli dene");
         tryModel.type = "button";
         tryModel.addEventListener("click", () => { setModel(id); selectView("playground"); });
-        footer.append(element("span", "", item.note || "Yanıt süreleri ve araç desteği sağlayıcıya bağlıdır."), use, tryModel);
+        footer.append(element("span", "", translate(item.note || "Metin API’leri hazır. Görsel üretimi ayrı araçla sunulur; görsel düzenleme şu an desteklenmiyor.")), use, tryModel);
         const observed = element("p", "model-observed", "Hesabındaki son kullanım kontrol ediliyor…");
         observed.dataset.model = id;
         card.append(heading, details, observed, footer);
         catalog.append(card);
       }
-      if (!ids.length) catalog.append(element("p", "users-empty", "Şu anda yapılandırılmış model bulunmuyor."));
+      if (!ids.length) catalog.append(element("p", "users-empty", NO_TEXT_MODELS));
     }
     byId("setup-model").disabled = !ids.length;
     byId("setup-model").value = ids.includes(state.model) ? state.model : "";
     byId("active-model-count").textContent = `${formattedNumber(ids.length)} model sunuluyor`;
     byId("setup-selected-model").dataset.noTranslate = "";
-    byId("setup-selected-model").textContent = state.model;
+    byId("setup-selected-model").textContent = state.model || "—";
     byId("model-id").value = state.model;
     updateModelNote();
     playground?.setModels?.(modelCatalog);
@@ -295,8 +319,93 @@
   function updateModelNote() {
     const selected = modelCatalog.find((model) => model.id === state.model);
     const needsBalance = selected?.availability === "balance_required";
-    byId("setup-model-note").textContent = needsBalance ? selected.note || "Bu model için sağlayıcı hesabında özel bakiye gerekiyor." : "Seçimin yapılandırma dosyasına ve istek örneklerine uygulanır.";
+    byId("setup-model-note").textContent = !selected ? translate(NO_TEXT_MODELS)
+      : needsBalance ? selected.note || translate("Bu model için sağlayıcı hesabında özel bakiye gerekiyor.")
+        : translate("Seçimin yapılandırma dosyasına ve istek örneklerine uygulanır.");
     byId("setup-model-note").classList.toggle("warning", needsBalance);
+  }
+
+  function renderModelAccess() {
+    const panel = byId("model-access-panel");
+    const list = byId("model-access-list");
+    const reload = byId("refresh-model-access");
+    const status = byId("model-access-status");
+    const visible = !suspended && state.user?.role === "admin";
+    panel.hidden = !visible;
+    status.textContent = visible ? translate(modelAccessMessage) : "";
+    status.classList.toggle("warning", visible && modelAccessError);
+    reload.setAttribute("aria-disabled", String(Boolean(modelAccessRequest)));
+    list.setAttribute("aria-busy", String(Boolean(modelAccessRequest)));
+    const focused = document.activeElement?.dataset?.accessModel;
+    list.replaceChildren();
+    if (!visible) return;
+    for (const model of modelAccess || []) {
+      const row = element("li", "model-access-row");
+      const identity = element("div", "model-access-identity");
+      identity.append(element("strong", "", model.name, true), element("code", "", model.id, true));
+      const availability = element("div", "model-access-availability");
+      availability.append(
+        element("span", `outline-badge${model.enabled ? " active" : ""}`, model.enabled ? "Erişim açık" : "Erişim kapalı"),
+        element("span", "model-access-provider", model.configured ? "Sağlayıcı tanımlı" : "Sağlayıcı ayarı eksik"),
+      );
+      const label = model.enabled ? "Erişimi kapat" : "Erişimi aç";
+      const button = actionButton(label, () => loadModelAccess({ model: model.id, enabled: !model.enabled }));
+      button.dataset.accessModel = model.id;
+      button.setAttribute("aria-label", interpolate(model.enabled ? "{{model}} erişimini kapat" : "{{model}} erişimini aç", { model: model.name }));
+      button.setAttribute("aria-disabled", String(Boolean(modelAccessRequest)));
+      row.append(identity, availability, button);
+      list.append(row);
+      if (focused === model.id) button.focus({ preventScroll: true });
+    }
+  }
+
+  function clearModelAccess() {
+    modelAccess = null;
+    modelAccessRequest = null;
+    modelAccessMessage = "";
+    modelAccessError = false;
+    renderModelAccess();
+  }
+
+  async function loadModelAccess(change) {
+    if (suspended || state.user?.role !== "admin" || modelAccessRequest) return;
+    const request = {};
+    modelAccessRequest = request;
+    modelAccessMessage = change ? "Model erişimi kaydediliyor…" : "Model erişimi alınıyor…";
+    modelAccessError = false;
+    renderModelAccess();
+    try {
+      const data = await api("/api/model-access", change ? "PATCH" : "GET", change);
+      if (modelAccessRequest !== request) return;
+      if (!Array.isArray(data?.models) || !data.models.every((model) => model && typeof model.id === "string"
+        && typeof model.name === "string" && typeof model.enabled === "boolean" && typeof model.configured === "boolean")) {
+        throw new Error("Model erişimi verisi geçersiz.");
+      }
+      modelAccess = data.models;
+      if (change) {
+        if (refreshPromise) await refreshPromise;
+        if (modelAccessRequest !== request) return;
+        const service = state.snapshot?.service;
+        if (Array.isArray(service?.models)) {
+          const disabled = new Set(modelAccess.filter((model) => !model.enabled).map((model) => model.id));
+          state.snapshot = { ...state.snapshot, service: { ...service, models: service.models.filter((model) => !disabled.has(model.id)) } };
+          renderModels(state.snapshot.service);
+          updateExample();
+        }
+        await refresh({ background: true, allowBusy: true });
+        if (modelAccessRequest !== request) return;
+      }
+      modelAccessMessage = change ? "Model erişimi güncellendi." : "";
+    } catch (error) {
+      if (modelAccessRequest !== request) return;
+      modelAccessMessage = change ? "Model erişimi kaydedilemedi. Yenileyip tekrar dene." : "Model erişimi alınamadı. Tekrar dene.";
+      modelAccessError = true;
+    } finally {
+      if (modelAccessRequest === request) {
+        modelAccessRequest = null;
+        renderModelAccess();
+      }
+    }
   }
 
   function renderModelHealth(health) {
@@ -513,6 +622,7 @@
     if (response.status === 401 && url !== "/api/auth") {
       state.user = null;
       identityRevision++;
+      clearModelAccess();
       clearSensitiveKey();
       activity?.clear();
       state.users = [];
@@ -759,6 +869,7 @@
 
   const downloadUrls = new Set();
   function downloadCodexConfig() {
+    if (!state.model) return;
     let url;
     let link;
     try {
@@ -780,6 +891,7 @@
   }
 
   function downloadLargeCodexProfile() {
+    if (!state.model) return;
     let url;
     let link;
     try {
@@ -801,6 +913,7 @@
   }
 
   async function saveLargeCodexProfile() {
+    if (!state.model) return;
     if (!/^kly_[A-Za-z0-9_-]{43}$/.test(String(state.secret || ""))) {
       announce("Profili kaydetmek için önce yeni bir kişisel API anahtarı oluştur; tam anahtar yalnızca oluşturulduğu oturumda kullanılabilir.");
       return;
@@ -811,6 +924,8 @@
     }
     try {
       const directory = await window.showDirectoryPicker({ mode: "readwrite", id: "klyapi-codex-profile" });
+      if (!state.model) return;
+      const profile = largeCodexProfile();
       if (directory.name !== ".codex") {
         announce("Codex’in kullanıcı .codex klasörünü seç. Özel CODEX_HOME kullanıyorsan profil dosyasını indirip o klasöre taşı.");
         return;
@@ -830,7 +945,7 @@
         await backupWriter.close();
       }
       const writer = await handle.createWritable();
-      await writer.write(largeCodexProfile());
+      await writer.write(profile);
       await writer.close();
       announce("Profil kaydedildi; büyük geçidi şimdi uyandırıyorum. Hazır olduğunda CLI’de `codex --profile klyapi-large` ile aç.", true);
       void wakeLargeGateway();
@@ -917,7 +1032,10 @@
     if (users) loadUsers();
     if (testing) ensurePlayground();
     if (history) activity?.load();
-    if (models) activity?.loadHealth();
+    if (models) {
+      activity?.loadHealth();
+      loadModelAccess();
+    }
     scheduleRefresh();
   }
 
@@ -1135,6 +1253,7 @@
       await api("/api/auth", "POST", { action: "logout" });
       state.user = null;
       identityRevision++;
+      clearModelAccess();
       clearSensitiveKey();
       activity?.clear();
       state.users = [];
@@ -1214,6 +1333,7 @@
   byId("next-activity").addEventListener("click", () => selectView("activity"));
   byId("usage-history-link").addEventListener("click", () => selectView("activity"));
   byId("setup-model").addEventListener("change", (event) => setModel(event.target.value));
+  byId("refresh-model-access").addEventListener("click", () => loadModelAccess());
   byId("aside-model-link").addEventListener("click", () => selectView("models"));
   byId("footer-key-link").addEventListener("click", (event) => {
     event.preventDefault();
@@ -1275,14 +1395,17 @@
     state.exampleLanguage = button.dataset.exampleLanguage;
     updateExample();
   }));
-  byId("copy-example").addEventListener("click", () => copy(exampleFor(state.secret && state.revealed ? state.secret : "YOUR_KEY"), "İstek örneği kopyalandı"));
-  if (byId("copy-overview-code")) byId("copy-overview-code").addEventListener("click", () => copy(exampleFor(state.secret && state.revealed ? state.secret : "YOUR_KEY", state.exampleLanguage), "İstek örneği kopyalandı"));
-  byId("copy-codex-config")?.addEventListener("click", () => copy(codexConfig(), configNotice("kopyalandı")));
+  byId("copy-example").addEventListener("click", () => { if (state.model) return copy(exampleFor(state.secret && state.revealed ? state.secret : "YOUR_KEY"), "İstek örneği kopyalandı"); });
+  if (byId("copy-overview-code")) byId("copy-overview-code").addEventListener("click", () => { if (state.model) return copy(exampleFor(state.secret && state.revealed ? state.secret : "YOUR_KEY", state.exampleLanguage), "İstek örneği kopyalandı"); });
+  byId("copy-codex-config")?.addEventListener("click", () => { if (state.model) return copy(codexConfig(), configNotice("kopyalandı")); });
   byId("download-codex-config")?.addEventListener("click", downloadCodexConfig);
   byId("save-large-profile")?.addEventListener("click", saveLargeCodexProfile);
   byId("download-large-profile")?.addEventListener("click", downloadLargeCodexProfile);
   byId("wake-large-gateway")?.addEventListener("click", wakeLargeGateway);
-  document.querySelectorAll("[data-copy-target]").forEach((button) => button.addEventListener("click", () => copy(byId(button.dataset.copyTarget).value, "Kopyalandı")));
+  document.querySelectorAll("[data-copy-target]").forEach((button) => button.addEventListener("click", () => {
+    const value = byId(button.dataset.copyTarget).value;
+    if (value) return copy(value, "Kopyalandı");
+  }));
   window.addEventListener("pagehide", (event) => {
     suspended = true;
     lifecycleRevision++;
@@ -1294,6 +1417,7 @@
     for (const controller of requestControllers) controller.abort();
     for (const url of downloadUrls) URL.revokeObjectURL(url);
     downloadUrls.clear();
+    clearModelAccess();
     clearSensitiveKey();
     activity?.clear();
     if (byId("project-keys-dialog").open) byId("project-keys-dialog").close();
@@ -1315,6 +1439,7 @@
   window.addEventListener("klyapi:languagechange", () => {
     if (state.snapshot) render(state.snapshot, { localeOnly: true });
     if (state.user?.role === "admin" && state.view === "users") renderUsers();
+    renderModelAccess();
     activity?.refreshLocale?.();
     playground?.refreshLocale?.();
     updateExample();

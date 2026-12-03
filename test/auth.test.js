@@ -162,6 +162,15 @@ test("authentication rejects missing, expired and version-invalidated sessions",
   await assert.rejects(fixture.auth.requireUser(req), { status: 401 });
 });
 
+test("missing or malformed session cookies reject without reading account storage", async () => {
+  let reads = 0;
+  const auth = createAuth({ readState: async () => { reads++; throw new Error("storage offline"); }, mutateState: () => {} });
+  for (const cookie of [undefined, "unrelated=value", "kly_auth=short", `kly_auth=${"a".repeat(44)}`]) {
+    await assert.rejects(auth.requireUser(request({ cookie })), { status: 401, code: "unauthorized" });
+  }
+  assert.equal(reads, 0);
+});
+
 test("failed login is uniform and throttles all usernames from the same IP", async () => {
   for (let i = 0; i < 10; i++) {
     const res = await login(i % 2 ? "missing_user" : "KlyMorias", "wrong-password");
@@ -347,7 +356,7 @@ test("storage errors are closed and do not leak internal diagnostics", async () 
     mutateState: async () => { throw new Error("private blob diagnostic"); },
   });
   const res = response();
-  await authApi.createHandler(failure)(request({ method: "GET" }), res);
+  await authApi.createHandler(failure)(request({ method: "GET", cookie: `kly_auth=${"a".repeat(43)}` }), res);
   assert.equal(res.statusCode, 503);
   assert.equal(res.body.includes("private blob diagnostic"), false);
   assert.equal(JSON.parse(res.body).error.code, "storage_unavailable");

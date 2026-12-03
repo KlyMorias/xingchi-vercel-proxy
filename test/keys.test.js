@@ -67,6 +67,18 @@ test("API tokens are shown once and only their hashes and prefixes are persisted
   assert.equal((await f.store.getAccountInfo("user-bob")).key, null);
 });
 
+test("administrator provider routes require a live key owned by the administrator account", async () => {
+  const f = fixture();
+  f.change((state) => { state.users.alice.role = "admin"; });
+  const admin = await f.store.createKey("user-alice");
+  const user = await f.store.createKey("user-bob");
+  assert.equal(await f.store.isAdminToken(admin.api_key), true);
+  assert.equal(await f.store.isAdminToken(user.api_key), false);
+  assert.equal(await f.store.isAdminToken(`kly_${"x".repeat(43)}`), false);
+  await f.store.revokeKey("user-alice", admin.key.id);
+  assert.equal(await f.store.isAdminToken(admin.api_key), false);
+});
+
 test("simultaneous creations enforce ten active project keys through Blob ETag CAS", async () => {
   const f = fixture();
   const results = await Promise.allSettled(Array.from({ length: 12 }, (_, index) => f.store.createKey("user-alice", "Proje " + index)));

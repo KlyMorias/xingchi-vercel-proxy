@@ -3,10 +3,14 @@ const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
 const { gzipSync, zstdCompressSync } = require("node:zlib");
 const { MAX_DECODED_BYTES } = require("../lib/request-body");
+const { modelCatalog } = require("../lib/models");
 
 const proxyModule = require("../api/proxy.js");
 const handler = proxyModule.createHandler({ isConfigured: () => true,
-  reserve: async () => ({ ok: true, reservation: null }), release: async () => {} });
+  reserve: async (_token, { consumeDaily, request }) => request?.modelConfigured === false
+    ? { ok: false, status: 503, message: "Requested model credentials are not configured" }
+    : { ok: true, reservation: null, catalog: consumeDaily ? undefined : modelCatalog() },
+  release: async () => {} });
 handler.createHandler = proxyModule.createHandler;
 
 function makeRequest({ method = "POST", path = ["v1", "responses"], headers = {}, body = '{"input":"hello"}' } = {}) {
@@ -76,6 +80,7 @@ test.beforeEach(() => {
   delete process.env.DEFAULT_OUTPUT_TOKENS;
   delete process.env.XINGCHI_SOL_API_KEY;
   delete process.env.XINGCHI_ASTRA_API_KEY;
+  delete process.env.OMNIAI_API_KEY;
 });
 test.afterEach(() => {
   global.fetch = originalFetch;
@@ -368,7 +373,7 @@ test("serves the registered model locally after reserving the caller's minute qu
   const modelHandler = handler.createHandler({ isConfigured: () => true,
     reserve: async (token, options) => {
       reservations.push({ token, options });
-      return { ok: true, reservation: null };
+      return { ok: true, reservation: null, catalog: modelCatalog() };
     }, release: async () => { throw new Error("Model discovery does not reserve daily quota"); } });
 
   const res = makeResponse();
@@ -422,6 +427,26 @@ test("routes each configured model to its own server credential across supported
   ]);
   assert.equal(reservations.length, 6);
   assert.ok(reservations.every(({ key, options }) => key === token && options.consumeDaily === true));
+});
+
+test("Omniai model requests use its fixed Responses origin and Bearer key without changing Xingchi routing", async () => {
+  process.env.OMNIAI_API_KEY = "omniai-provider-secret";
+  process.env.UPSTREAM_AUTH_MODE = "x-api-key";
+  const observed = [];
+  global.fetch = async (url, options) => {
+    observed.push({ url, authorization: options.headers.get("authorization"), xApiKey: options.headers.get("x-api-key"), model: JSON.parse(options.body).model });
+    return new Response(JSON.stringify({ ...responseFixture(), model: JSON.parse(options.body).model }), { headers: { "content-type": "application/json" } });
+  };
+  for (const model of ["gpt-6.2-sol", "gpt-6.2-astra"]) {
+    const res = makeResponse();
+    await handler(makeRequest({ headers: { authorization: `Bearer kly_${"p".repeat(43)}`, "content-type": "application/json" },
+      body: JSON.stringify({ model, input: "hello" }) }), res);
+    assert.equal(res.statusCode, 200, res.body);
+  }
+  assert.deepEqual(observed, [
+    { url: "https://sub.omniai.cc/v1/responses", authorization: "Bearer omniai-provider-secret", xApiKey: null, model: "gpt-6.2-sol" },
+    { url: "https://sub.omniai.cc/v1/responses", authorization: "Bearer omniai-provider-secret", xApiKey: null, model: "gpt-6.2-astra" },
+  ]);
 });
 
 test("Astra streams preserve the selected model in Chat and Anthropic protocol adapters", async () => {
@@ -480,7 +505,12 @@ test("unknown, malformed and unconfigured model selections never call or spend t
   let calls = 0;
   let reservations = 0;
   global.fetch = async () => { calls++; throw new Error("must not call provider"); };
-  const dispatch = handler.createHandler({ isConfigured: () => true, reserve: async () => { reservations++; return { ok: true }; } });
+  const dispatch = handler.createHandler({ isConfigured: () => true, reserve: async (_token, { request }) => {
+    reservations++;
+    assert.equal(request.model, "gpt-6-astra");
+    assert.equal(request.modelConfigured, false);
+    return { ok: false, status: 503, message: "Requested model credentials are not configured" };
+  } });
   for (const model of ["gpt-6-astra", "gpt-6.1-astra", "__proto__", null, false, "", ["gpt-6.1-sol"], { id: "gpt-6.1-sol" }]) {
     const res = makeResponse();
     await dispatch(makeRequest({ headers: { authorization: "Bearer kly_" + "k".repeat(43), "content-type": "application/json" },
@@ -489,7 +519,7 @@ test("unknown, malformed and unconfigured model selections never call or spend t
     assert.equal(res.body.includes("fallback-sol-secret"), false);
   }
   assert.equal(calls, 0);
-  assert.equal(reservations, 0);
+  assert.equal(reservations, 1);
 });
 
 test("local model discovery still rejects an invalid or exhausted API key", async () => {

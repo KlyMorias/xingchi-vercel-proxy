@@ -3,7 +3,7 @@ const { chatRequestToResponses, chatCompletionFromResponse, createChatStream } =
 const { messagesRequestToResponses, messageFromResponse, createMessagesStream } = require("../lib/anthropic-compat");
 const { collectResponse, streamResponse } = require("../lib/responses-transport");
 const { startKeepalive } = require("../lib/client-keepalive");
-const { DEFAULT_MODEL, resolveModel, availableModels, modelCatalog } = require("../lib/models");
+const { DEFAULT_MODEL, resolveModel, modelConfiguredByRole } = require("../lib/models");
 const { readJsonBody } = require("../lib/request-body");
 const { estimatedTokens, actualTokens } = require("../lib/token-usage");
 const { prepareConversationHistory } = require("../lib/conversation-history");
@@ -17,11 +17,11 @@ const ALLOWED_ROUTES = new Set([
   "POST v1/responses",
 ]);
 
-function sendJson(res, status, message) {
+function sendJson(res, status, message, code) {
   res.statusCode = status;
   res.setHeader("content-type", "application/json; charset=utf-8");
   res.setHeader("cache-control", "no-store");
-  res.end(JSON.stringify({ error: message }));
+  res.end(JSON.stringify({ error: code ? { code, message } : message }));
 }
 
 function diagnostics(phase, fields = {}) {
@@ -168,7 +168,7 @@ return async function handler(req, res) {
   }
 
   const authMode = process.env.UPSTREAM_AUTH_MODE || "authorization";
-  if (!availableModels().length || !["authorization", "x-api-key"].includes(authMode)) {
+  if (req.method === "POST" && !["authorization", "x-api-key"].includes(authMode)) {
     sendJson(res, 503, "Upstream credentials are not configured");
     return;
   }
@@ -193,10 +193,6 @@ return async function handler(req, res) {
       selectedModel = resolveModel(payload.model === undefined ? DEFAULT_MODEL : payload.model);
       if (!selectedModel) {
         sendJson(res, 400, "Requested model is not available");
-        return;
-      }
-      if (!selectedModel.apiKey) {
-        sendJson(res, 503, "Requested model credentials are not configured");
         return;
       }
       if (payload.n !== undefined && payload.n !== 1) {
@@ -237,19 +233,29 @@ return async function handler(req, res) {
   }
 
   let reservation;
+  let catalog;
   const quotaStart = performance.now();
   {
     try {
       const ip = String(req.headers["x-vercel-forwarded-for"] || req.socket?.remoteAddress || "unknown").split(",")[0].trim();
       const access = await store.reserve(personalToken, { ip, consumeDaily: req.method === "POST", estimatedTokens: tokenBudget,
-        request: req.method === 'POST' ? { model: selectedModel.id, endpoint: path, started_at: requestStartedAt } : undefined });
+        request: req.method === 'POST' ? { model: selectedModel.id,
+          modelConfigured: Boolean(selectedModel.apiKey), modelConfiguredByRole: modelConfiguredByRole(selectedModel.id),
+          endpoint: path, started_at: requestStartedAt } : undefined });
       timing("quota", quotaStart);
       if (!access.ok) {
         if (access.retryAfter) res.setHeader("retry-after", String(access.retryAfter));
-        sendJson(res, access.status || 401, access.message || "Unauthorized");
+        sendJson(res, access.status || 401, access.message || "Unauthorized",
+          access.code === "model_disabled" ? access.code : undefined);
         return;
       }
       reservation = access.reservation;
+      catalog = access.catalog;
+      if (req.method === "POST") {
+        // Role came from the same atomic key/account validation as admission.
+        // Never accept role hints from request headers or JSON.
+        selectedModel = resolveModel(selectedModel.id, process.env, { isAdmin: access.isAdmin === true });
+      }
     } catch (error) {
       diagnostics("quota", { reason: ["read_unavailable", "write_unavailable", "storage_busy"].includes(error.code) ? error.code : "storage_unavailable" });
       res.setHeader("x-klyapi-error-source", "quota_storage");
@@ -273,7 +279,7 @@ return async function handler(req, res) {
     res.statusCode = 200;
     res.setHeader("content-type", "application/json; charset=utf-8");
     res.setHeader("cache-control", "no-store");
-    res.end(JSON.stringify(modelCatalog()));
+    res.end(JSON.stringify(catalog));
     return;
   }
 
@@ -316,7 +322,7 @@ return async function handler(req, res) {
     // write is visible as partial accounting until actual usage can reconcile.
     await store.markUnknown?.(reservation, activityDetails('unknown', { usage_status: 'unavailable', ...details }));
   };
-  const url = `${UPSTREAM_ORIGIN}/v1/responses`;
+  const url = `${selectedModel.origin || UPSTREAM_ORIGIN}/v1/responses`;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 280_000);
   const abortOnClientDisconnect = () => controller.abort();
@@ -332,7 +338,7 @@ return async function handler(req, res) {
     providerStarted = true;
     const upstream = await fetch(url, {
       method: req.method,
-      headers: upstreamHeaders(req, selectedModel.apiKey, authMode),
+      headers: upstreamHeaders(req, selectedModel.apiKey, selectedModel.authMode || authMode),
       body,
       redirect: "manual",
       signal: controller.signal,

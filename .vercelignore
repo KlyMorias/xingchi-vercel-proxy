@@ -7,3 +7,5 @@ Dockerfile
 .dockerignore
 render.yaml
 docs/
+scripts/
+work/

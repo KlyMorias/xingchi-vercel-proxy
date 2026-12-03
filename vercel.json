@@ -18,6 +18,7 @@
   "rewrites": [
     { "source": "/api/v1/images/generations", "destination": "/api/images?path=v1/images/generations" },
     { "source": "/mcp/images", "destination": "/api/mcp-images" },
+    { "source": "/status", "destination": "/status.html" },
     { "source": "/", "destination": "/key.html" },
     { "source": "/key", "destination": "/key.html" },
     { "source": "/login", "destination": "/login.html" },

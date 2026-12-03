@@ -89,19 +89,18 @@ return async function handler(req, res) {
     if (Object.keys(body).some(field => !allowed.includes(field))) throw requestError(400, "invalid_fields", "Desteklenmeyen anahtar alanı.");
     if (req.method === "POST") {
       const created = await keyStore.createKey(user.id, body.name);
-      sendJson(res, 201, { ...created,
-        service: keyStore.serviceInfo });
+      sendJson(res, 201, created);
     } else if (req.method === "PATCH") {
       if (!Object.hasOwn(body, "name")) throw requestError(400, "invalid_key_name", "Anahtar adı gerekli.");
       const info = await keyStore.renameKey(user.id, body.id, body.name);
-      sendJson(res, 200, { ...info, service: keyStore.serviceInfo });
+      sendJson(res, 200, info);
     } else if (req.method === "DELETE") {
       await keyStore.revokeKey(user.id, body.id);
       res.statusCode = 204;
       res.end();
     } else {
       const info = await keyStore.getAccountInfo(user.id);
-      sendJson(res, 200, { ...info, service: keyStore.serviceInfo });
+      sendJson(res, 200, info);
     }
   } catch (error) {
     const status = [400, 401, 403, 404, 409, 413, 415, 429, 503].includes(error.status) ? error.status : 503;

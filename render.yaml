@@ -20,9 +20,21 @@ services:
         value: "120000"
       - key: BLOB_READ_WRITE_TOKEN
         sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: BACKUP_DATABASE_URL
+        sync: false
+      - key: STATE_BACKUP_SOURCE_ID
+        sync: false
+      - key: STATE_BACKUP_ENCRYPTION_KEY
+        sync: false
       - key: XINGCHI_SOL_API_KEY
         sync: false
       - key: XINGCHI_ASTRA_API_KEY
+        sync: false
+      - key: OMNIAI_API_KEY
+        sync: false
+      - key: ADMIN_OMNIAI_API_KEY
         sync: false
       - key: UPSTREAM_AUTH_MODE
         value: authorization

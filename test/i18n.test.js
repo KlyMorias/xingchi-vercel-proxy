@@ -109,6 +109,25 @@ test("static catalog phrases translate in both directions with English as the de
   assert.equal(f.window.KlyI18n.translate("Create key"), "Anahtar oluştur");
 });
 
+test("model capability guide has complete English and Turkish labels", () => {
+  const f = fixture();
+  for (const [tr, en] of [
+    ["API yolları", "API routes"], ["Metin", "Text"], ["Görsel üretimi", "Image generation"],
+    ["Görsel düzenleme", "Image editing"], ["Şu an desteklenmiyor", "Not currently supported"],
+    ["GPT Image 2 · ayrı araç", "GPT Image 2 · separate tool"],
+    ["Metin API’leri hazır. Görsel üretimi ayrı araçla sunulur; görsel düzenleme şu an desteklenmiyor.", "Text APIs are ready. Image generation is available as a separate tool; image editing is not currently supported."],
+  ]) {
+    assert.equal(f.window.KlyI18n.translate(tr, "en"), en);
+    assert.equal(f.window.KlyI18n.translate(en, "tr"), tr);
+  }
+});
+
+test("API key accessible label translates in both directions", () => {
+  const f = fixture();
+  assert.equal(f.window.KlyI18n.translate("API anahtarı", "en"), "API key");
+  assert.equal(f.window.KlyI18n.translate("API key", "tr"), "API anahtarı");
+});
+
 test("count and elapsed-time templates translate while preserving values", () => {
   const f = fixture();
   const i18n = f.window.KlyI18n;

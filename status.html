@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0b0b">
+  <meta name="description" content="KlyAPI service status and recent request health.">
+  <title>KlyAPI status</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/klyapi-mark.svg">
+  <link rel="stylesheet" href="/assets/console.css?v=8c063263ed">
+  <link rel="stylesheet" href="/assets/status-page.css?v=status-20261201-1">
+</head>
+<body class="status-page">
+  <header class="status-header">
+    <a class="status-brand" href="/key" aria-label="KlyAPI console"><span class="status-mark"><img src="/assets/klyapi-mark.svg" alt="" width="32" height="32"></span><span>KlyAPI</span><small>status</small></a>
+    <nav class="status-nav" aria-label="Service navigation">
+      <a href="/key" id="status-console-link">Open console</a>
+      <div class="status-locale" role="group" aria-label="Language">
+        <button type="button" data-locale="en" aria-pressed="true">EN</button>
+        <button type="button" data-locale="tr" aria-pressed="false">TR</button>
+      </div>
+    </nav>
+  </header>
+  <main class="status-main">
+    <section class="status-hero" aria-labelledby="status-title">
+      <div>
+        <p class="status-eyebrow" id="status-eyebrow">SERVICE STATUS / LIVE VIEW</p>
+        <h1 id="status-title">KlyAPI systems, at a glance.</h1>
+        <p class="status-intro" id="status-intro">A clear view of gateway reachability, configured models and your recent request health.</p>
+      </div>
+      <div class="status-hero-actions">
+        <span class="status-updated" id="status-updated" aria-live="polite">Not checked yet</span>
+        <button class="status-refresh" id="status-refresh" type="button"><span aria-hidden="true">↻</span><span id="status-refresh-label">Refresh</span></button>
+      </div>
+    </section>
+
+    <section class="status-overall" aria-live="polite" aria-labelledby="overall-heading">
+      <span class="status-pulse" id="overall-dot" aria-hidden="true"></span>
+      <div><p class="status-card-kicker" id="overall-heading">CURRENT VIEW</p><strong id="overall-state">Checking systems…</strong><span id="overall-detail">Reading the public service status.</span></div>
+    </section>
+
+    <section class="status-grid" aria-label="Service components">
+      <article class="status-card">
+        <div class="status-card-head"><span class="status-icon">01</span><span class="status-card-kicker" id="gateway-kicker">GATEWAY</span></div>
+        <h2 id="gateway-title">KlyAPI gateway</h2>
+        <p id="gateway-state">Checking…</p>
+        <small id="gateway-detail">The status endpoint has not replied yet.</small>
+      </article>
+      <article class="status-card">
+        <div class="status-card-head"><span class="status-icon">02</span><span class="status-card-kicker" id="models-kicker">MODELS</span></div>
+        <h2 id="models-title">Configured models</h2>
+        <p id="model-state">Checking…</p>
+        <div class="status-model-list" id="model-list" aria-live="polite"></div>
+      </article>
+      <article class="status-card">
+        <div class="status-card-head"><span class="status-icon">03</span><span class="status-card-kicker" id="images-kicker">IMAGES</span></div>
+        <h2 id="images-title">Image tools</h2>
+        <p id="image-state">Checking…</p>
+        <small id="image-detail">Configuration is reported without sending a billable image request.</small>
+      </article>
+    </section>
+
+    <section class="account-status-card" aria-labelledby="account-heading">
+      <div class="account-status-heading"><div><p class="status-card-kicker" id="account-kicker">YOUR ACCOUNT</p><h2 id="account-heading">Recent request health</h2><p id="account-intro">Only your own request metadata is shown here. Prompts and responses are never displayed.</p></div><a href="/key#activity" id="account-history-link">Open history ↗</a></div>
+      <div class="account-status-body" id="account-status-body">
+        <span class="status-pulse status-pulse-muted" id="account-dot" aria-hidden="true"></span>
+        <div><strong id="account-state">Checking your session…</strong><span id="account-detail">Loading the latest private health summary.</span></div>
+      </div>
+      <div class="account-health-list" id="account-health-list" hidden></div>
+      <div class="account-request-list" id="account-request-list" hidden></div>
+    </section>
+
+    <footer class="status-footer"><span>KLYAPI / ROUTED FOR IDEAS</span><span id="status-footer-note">Public service data is configuration-level; account health is private.</span></footer>
+  </main>
+  <script src="/assets/status-page.js?v=status-20261201-1"></script>
+</body>
+</html>

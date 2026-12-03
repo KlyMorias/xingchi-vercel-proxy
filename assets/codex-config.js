@@ -7,7 +7,7 @@
   const PLACEHOLDER = "YOUR_KLYAPI_API_KEY";
   const LARGE_PROFILE_MARKER = "# KLYAPI managed profile: klyapi-large";
   const LARGE_REQUEST_BASE_URL = "https://klyapi-large-requests.onrender.com/api/v1";
-  const MODELS = Object.freeze(["gpt-6.1-sol", "gpt-6-astra"]);
+  const MODELS = Object.freeze(["gpt-6.1-sol", "gpt-6-astra", "gpt-6.2-sol", "gpt-6.2-astra"]);
   function build(key, model, { baseUrl, marker = "" } = {}) {
     // Only a personal gateway token may enter this generated local file.
     // Provider secrets and arbitrary strings can never become TOML content.

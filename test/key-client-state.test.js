@@ -86,7 +86,7 @@ function fixture(initial = account(), { lazyModule = false, directoryPicker } = 
   for (const id of ['current-password', 'new-password', 'confirm-password', 'user-password']) byId(id).type = 'password';
   byId('user-filter').value = 'all';
   const location = { hash: '', replace: target => redirects.push(target) };
-  const window = { location, KlyCodexConfig: config, ...(directoryPicker ? { showDirectoryPicker: directoryPicker } : {}), KlyPlayground: { init(options) { playground.options = options; return { setModels(models) { playground.models = models; }, setSelectedModel(model) { playground.selectedModel = model; }, clearKey() { playground.clears++; }, clear() { playground.resultsCleared++; }, dispose() { playground.disposed++; } }; } },
+  const window = { location, KlyCodexConfig: config, ...(directoryPicker ? { showDirectoryPicker: directoryPicker } : {}), KlyPlayground: { init(options) { playground.options = options; return { setModels(models) { playground.models = models.filter(model => ['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.2-sol', 'gpt-6.2-astra'].includes(model.id)); }, setSelectedModel(model) { playground.selectedModel = model; }, clearKey() { playground.clears++; }, clear() { playground.resultsCleared++; }, dispose() { playground.disposed++; } }; } },
     history: { pushState(_a, _b, hash) { location.hash = hash; }, replaceState(_a, _b, hash) { location.hash = hash; } },
     addEventListener(name, callback) { if (!windowEvents.has(name)) windowEvents.set(name, []); windowEvents.get(name).push(callback); }, scrollTo() {}, confirm: () => true };
   const playgroundModule = window.KlyPlayground;
@@ -513,6 +513,18 @@ test('catalog try action opens the selected model in the playground without gene
   assert.equal(f.byId('setup-model').value, 'gpt-6-astra');
   assert.equal(f.playground.selectedModel, 'gpt-6-astra');
   assert.equal(f.calls.some(call => call.url === '/api/v1/responses'), false);
+});
+
+test('model catalog documents supported text routes and separates image generation from unsupported editing', async () => {
+  const f = fixture(); await f.flush(); await f.click('nav-models');
+  const card = f.byId('model-catalog').children[0];
+  const labels = card.children[1].children.map(row => row.children[0].textContent);
+  const values = card.children[1].children.map(row => row.children[1].textContent);
+  assert.deepEqual(labels, ['API yolları', 'Metin', 'Görsel üretimi', 'Görsel düzenleme']);
+  assert.equal(values[0], '/api/v1/responses · /api/v1/chat/completions · /api/v1/messages');
+  assert.equal(values[2], 'GPT Image 2 · ayrı araç');
+  assert.equal(values[3], 'Şu an desteklenmiyor');
+  assert.match(card.children.at(-1).children[0].textContent, /görsel düzenleme şu an desteklenmiyor/i);
 });
 
 test('admin creates an account with a rate limit and the common daily token allowance', async () => {

@@ -170,7 +170,7 @@ test("playground only submits a catalog model, bounded prompt and personal key w
   assert.deepEqual(validateInput(valid), { model: valid.model, input: "Merhaba", max_output_tokens: 512, stream: true, store: false });
   assert.equal(JSON.stringify(validateInput(valid)).includes(key), false);
   assert.equal(validateInput({ ...valid, model: "gpt-6-astra" }).model, "gpt-6-astra");
-  assert.throws(() => validateInput({ ...valid, model: "gpt-6-astra" }, ["gpt-6.1-sol"]), { code: "invalid_model" });
+  assert.throws(() => validateInput({ ...valid, model: "gpt-6.2-astra" }, ["gpt-6.1-sol"]), { code: "invalid_model" });
   for (const bad of [undefined, "", "sk-provider-secret", "kly_short", key + "\n"]) {
     assert.throws(() => validateInput({ ...valid, key: bad }), { code: "invalid_key" });
   }
@@ -434,7 +434,9 @@ test('playground preserves a completed answer while explicitly suppressing inval
 
 test('playground model selection is explicit, catalog bounded and sends no request', (t) => {
   const fixture = playgroundFixture(); t.after(() => fixture.instance.dispose());
-  fixture.instance.setModels([{ id: 'gpt-6.1-sol' }, { id: 'gpt-6-astra' }]);
+  fixture.instance.setModels([{ id: 'gpt-6.1-sol' }, { id: 'gpt-6-astra' }, { id: 'gpt-6.2-sol' }, { id: 'gpt-6.2-astra' }]);
+  assert.equal(fixture.instance.setSelectedModel('gpt-6.2-astra'), true);
+  assert.equal(fixture.ui.model.value, 'gpt-6.2-astra');
   assert.equal(fixture.instance.setSelectedModel('gpt-6-astra'), true);
   assert.equal(fixture.ui.model.value, 'gpt-6-astra');
   assert.equal(fixture.instance.setSelectedModel('not-in-catalog'), false);

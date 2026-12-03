@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { BlobPreconditionFailedError } = require("@vercel/blob");
 const { neonConfig } = require("@neondatabase/serverless");
-const { createPostgresBlob, CREATE_TABLE_SQL, PATH, MAX_BYTES } = require("../lib/postgres-blob");
+const { createPostgresBlob, CREATE_TABLE_SQL, CREATE_BACKUP_OUTBOX_SQL, PATH, MAX_BYTES } = require("../lib/postgres-blob");
 const { createStateStore } = require("../lib/state-store");
 
 function stateText() {
@@ -37,7 +37,7 @@ function memorySql(initial) {
       if (sql.startsWith("SELECT")) {
         assert.match(sql, /version::text AS version/);
         assert.match(sql, /WHERE singleton_key = \$1$/);
-        return row ? [{ ...row }] : [];
+        return row ? [sql.startsWith("SELECT payload,") ? { ...row } : { version: row.version }] : [];
       }
       if (sql.startsWith("INSERT")) {
         assert.match(sql, /VALUES \(\$1, \$2\) ON CONFLICT \(singleton_key\) DO NOTHING/);
@@ -86,6 +86,77 @@ test("reads preserve exact text, UTF-8 byte size and 64-bit ETag precision", asy
   assert.equal(result.blob.etag, version);
   assert.equal(await new Response(result.stream).text(), payload);
   assert.equal(sql.calls.length, 1);
+});
+
+test("unchanged reads transfer only the current version and return independent streams", async () => {
+  const payload = JSON.stringify({ secret: "private-state", padding: "x".repeat(100000) });
+  const sql = memorySql({ payload, version: "9007199254740993" });
+  const client = createPostgresBlob(sql.query);
+  const first = await client.get(PATH);
+  const second = await client.get(PATH);
+  const third = await client.get(PATH);
+  assert.equal(await new Response(first.stream).text(), payload);
+  assert.equal(await new Response(second.stream).text(), payload);
+  assert.equal(await new Response(third.stream).text(), payload);
+  assert.equal(sql.calls.filter(({ sql }) => sql.startsWith("SELECT payload,")).length, 1);
+  assert.ok(sql.calls.slice(1).every(({ sql }) => /^SELECT version::text AS version\n/.test(sql)));
+});
+
+test("another adapter's committed revocation invalidates the version-checked snapshot", async () => {
+  const sql = memorySql({ payload: '{"enabled":true}', version: "1" });
+  const reader = createPostgresBlob(sql.query);
+  const writer = createPostgresBlob(sql.query);
+  await reader.get(PATH);
+  await writer.put(PATH, '{"enabled":false}', { ifMatch: "1" });
+  const result = await reader.get(PATH);
+  assert.equal(result.blob.etag, "2");
+  assert.equal(await new Response(result.stream).text(), '{"enabled":false}');
+  assert.equal(sql.calls.filter(({ sql }) => sql.startsWith("SELECT payload,")).length, 2);
+});
+
+test("successful writes prime the snapshot but failed version probes never serve it", async () => {
+  const sql = memorySql();
+  let unavailable = false;
+  const client = createPostgresBlob(async (...args) => {
+    if (unavailable) throw new Error("private network details");
+    return sql.query(...args);
+  });
+  await client.put(PATH, "exact new snapshot", { allowOverwrite: false });
+  assert.equal(await new Response((await client.get(PATH)).stream).text(), "exact new snapshot");
+  assert.ok(sql.calls.slice(1).every(({ sql }) => /^SELECT version::text/.test(sql)));
+  unavailable = true;
+  await assert.rejects(client.get(PATH), { code: "postgres_unavailable" });
+});
+
+test("a removed row or invalid version probe can never revive a cached snapshot", async () => {
+  let result = [{ payload: "original", version: "1" }];
+  const client = createPostgresBlob(async () => result);
+  await client.get(PATH);
+  result = [{ version: "invalid" }];
+  await assert.rejects(client.get(PATH), { code: "postgres_unavailable" });
+  result = [];
+  assert.equal(await client.get(PATH), null);
+  result = [{ version: "1" }];
+  await assert.rejects(client.get(PATH), { code: "postgres_unavailable" }, "removal clears the old payload");
+});
+
+test("the full row's version wins if a writer commits between probe and fetch", async () => {
+  const sql = memorySql({ payload: "first", version: "1" });
+  let race = false;
+  const reader = createPostgresBlob(async (...args) => {
+    const rows = await sql.query(...args);
+    if (race && args[0].startsWith("SELECT version::text")) {
+      race = false;
+      await sql.query("UPDATE public.klyapi_state\nSET payload = $2, version = version + 1, updated_at = now()\nWHERE singleton_key = $1 AND version = $3::bigint\nRETURNING version::text AS version", [PATH, "third", "2"], args[2]);
+    }
+    return rows;
+  });
+  await reader.get(PATH);
+  await createPostgresBlob(sql.query).put(PATH, "second", { ifMatch: "1" });
+  race = true;
+  const result = await reader.get(PATH);
+  assert.equal(result.blob.etag, "3");
+  assert.equal(await new Response(result.stream).text(), "third");
 });
 
 test("parallel bootstrap creates only one authoritative snapshot", async () => {
@@ -231,6 +302,71 @@ test("missing schema and database errors expose no SQL, connection strings or ra
     await assert.rejects(createPostgresBlob(async () => { throw raw; }).get(PATH), (error) =>
       error.message === "PostgreSQL storage unavailable" && error.statusCode === status && error.cause === undefined);
   }
+});
+
+test("quota failures stay sanitized and stop store retries", async () => {
+  await configured(async () => {
+    for (const raw of [new Error("Server error (HTTP status 402): private quota details"),
+      Object.assign(new Error("private quota details"), { code: "53000" })]) {
+      let queries = 0;
+      const client = createPostgresBlob(async () => { queries++; throw raw; });
+      await assert.rejects(client.get(PATH), { code: "postgres_quota", statusCode: 402 });
+      const logs = [];
+      await assert.rejects(createStateStore(client, { warn: entry => logs.push(entry), pause: async () => {} }).readState(),
+        { code: "read_unavailable" });
+      assert.equal(queries, 2, "the store makes one attempt, without retrying a quota suspension");
+      assert.equal(JSON.stringify(logs).includes("private"), false);
+    }
+  });
+});
+
+test("backup writes atomically enqueue an encrypted envelope and enforce the backlog cap", async () => {
+  assert.match(CREATE_BACKUP_OUTBOX_SQL, /CREATE TABLE IF NOT EXISTS public\.klyapi_backup_outbox/);
+  assert.doesNotMatch(CREATE_BACKUP_OUTBOX_SQL, /payload/);
+  const commit_id = "a".repeat(32);
+  const payload = JSON.stringify({ commit_id, private: "account-state" });
+  const backup = { commit_id, envelope: "encrypted-capsule" };
+  const queries = [];
+  let backlog = false;
+  const client = createPostgresBlob(async (sql, params) => {
+    queries.push({ sql, params });
+    return backlog ? [{ version: null, backup_backlog: true }] : [{ version: "2", backup_backlog: false }];
+  }, { backups: true });
+  await client.put(PATH, payload, { ifMatch: "1", backup });
+  assert.match(queries[0].sql, /WITH queued AS MATERIALIZED/);
+  assert.match(queries[0].sql, /UPDATE public\.klyapi_state/);
+  assert.match(queries[0].sql, /INSERT INTO public\.klyapi_backup_outbox/);
+  assert.match(queries[0].sql, /\(SELECT total FROM queued\) < 16/);
+  assert.deepEqual(queries[0].params, [PATH, payload, "1", commit_id, "encrypted-capsule"]);
+  await client.put(PATH, payload, { allowOverwrite: false, backup });
+  assert.match(queries[1].sql, /INSERT INTO public\.klyapi_state/);
+  assert.deepEqual(queries[1].params, [PATH, payload, null, commit_id, "encrypted-capsule"]);
+  const before = queries.length;
+  for (const missing of [undefined, { ...backup, commit_id: "b".repeat(32) }, { ...backup, envelope: "" },
+    { ...backup, version: "999" }]) {
+    await assert.rejects(client.put(PATH, payload, { ifMatch: "2", backup: missing }), { code: "postgres_backup_required" });
+  }
+  assert.equal(queries.length, before, "a missing or mismatched backup can never create an unbacked write");
+  backlog = true;
+  await assert.rejects(client.put(PATH, payload, { ifMatch: "2", backup }), { code: "postgres_backup_backlog" });
+});
+
+test("pending backup envelopes are read in bounded revision order and acknowledged separately", async () => {
+  const commit_id = "a".repeat(32);
+  const rows = [{ version: "10", commit_id, envelope: "encrypted-ten" }, { version: "11", commit_id, envelope: "encrypted-eleven" }];
+  const calls = [];
+  const client = createPostgresBlob(async (sql, params) => {
+    calls.push({ sql, params });
+    return sql.startsWith("DELETE") ? [] : rows;
+  }, { backups: true });
+  assert.deepEqual(await client.pendingBackups({ limit: 2 }), rows);
+  assert.match(calls[0].sql, /ORDER BY version ASC LIMIT \$1$/);
+  assert.deepEqual(calls[0].params, [2]);
+  await client.acknowledgeBackup("10");
+  assert.match(calls[1].sql, /WHERE version = \$1::bigint RETURNING version::text AS version$/);
+  assert.deepEqual(calls[1].params, ["10"]);
+  for (const limit of [0, 17, 1.5]) await assert.rejects(client.pendingBackups({ limit }), { code: "postgres_invalid_request" });
+  await assert.rejects(client.acknowledgeBackup("invalid"), { code: "postgres_invalid_request" });
 });
 
 test("already aborted requests do not issue SQL and never leak the abort reason", async () => {
