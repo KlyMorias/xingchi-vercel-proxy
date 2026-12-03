@@ -353,14 +353,16 @@ test("backup writes atomically enqueue an encrypted envelope and enforce the bac
 
 test("pending backup envelopes are read in bounded revision order and acknowledged separately", async () => {
   const commit_id = "a".repeat(32);
-  const rows = [{ version: "10", commit_id, envelope: "encrypted-ten" }, { version: "11", commit_id, envelope: "encrypted-eleven" }];
+  const rows = [{ version: "2", commit_id, envelope: "encrypted-two" }, { version: "10", commit_id, envelope: "encrypted-ten" }];
   const calls = [];
   const client = createPostgresBlob(async (sql, params) => {
     calls.push({ sql, params });
-    return sql.startsWith("DELETE") ? [] : rows;
+    if (sql.startsWith("DELETE")) return [];
+    const numeric = sql.includes("ORDER BY klyapi_backup_outbox.version ASC");
+    return [...rows].sort((a, b) => numeric ? (BigInt(a.version) < BigInt(b.version) ? -1 : 1) : a.version.localeCompare(b.version));
   }, { backups: true });
   assert.deepEqual(await client.pendingBackups({ limit: 2 }), rows);
-  assert.match(calls[0].sql, /ORDER BY version ASC LIMIT \$1$/);
+  assert.match(calls[0].sql, /ORDER BY klyapi_backup_outbox\.version ASC LIMIT \$1$/);
   assert.deepEqual(calls[0].params, [2]);
   await client.acknowledgeBackup("10");
   assert.match(calls[1].sql, /WHERE version = \$1::bigint RETURNING version::text AS version$/);

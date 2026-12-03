@@ -37,9 +37,12 @@ function memoryBackup() {
         for (const value of removed) records.delete(`${params[0]}:${value.version}`);
         return [{ removed: String(removed.length) }];
       }
-      assert.match(sql, /ORDER BY version DESC LIMIT 1$/);
+      assert.match(sql, /ORDER BY (?:klyapi_state_backups\.)?version DESC LIMIT 1$/);
+      // PostgreSQL resolves an unqualified ORDER BY to the selected text
+      // alias. Only the qualified underlying BIGINT column orders 10 above 9.
+      const numeric = sql.includes("ORDER BY klyapi_state_backups.version DESC");
       const latest = [...records.values()].filter(value => value.source === params[0])
-        .sort((a, b) => BigInt(a.version) > BigInt(b.version) ? -1 : 1)[0];
+        .sort((a, b) => numeric ? (BigInt(a.version) > BigInt(b.version) ? -1 : 1) : b.version.localeCompare(a.version))[0];
       return latest ? [{ ...latest }] : [];
     },
   };
