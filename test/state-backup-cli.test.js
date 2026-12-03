@@ -89,3 +89,44 @@ test("CLI authenticates exported envelopes before any restore SQL", async () => 
     query: async () => { queries++; return []; } }), { code: "backup_integrity" });
   assert.equal(queries, 0);
 });
+
+test("CLI rejects a stale exported revision or unavailable independent chain before any target SQL", async () => {
+  const { backup, entry } = fixture();
+  let queries = 0;
+  const query = async () => { queries++; return []; };
+  const io = { async stat() { return { size: entry.envelope.length, isFile: () => true }; },
+    async readFile() { return entry.envelope; } };
+  for (const latest of [
+    { ...entry, version: String(BigInt(entry.version) + 1n) },
+    new Error("private database diagnostic"),
+  ]) {
+    const service = { ...backup, async exportLatest() { if (latest instanceof Error) throw latest; return latest; } };
+    await assert.rejects(main(["restore", "--restore-empty", "--file", "recovery.json"],
+      { backup: service, env, io, query }), { code: latest instanceof Error
+        ? "backup_source_verification_required" : "backup_stale_snapshot" });
+  }
+  assert.equal(queries, 0, "neither target DDL nor account insertion runs for an unverifiable rollback");
+});
+
+test("CLI accepts a current exported revision after verifying the independent source", async () => {
+  const { backup, entry } = fixture();
+  let verified = false;
+  let row;
+  const service = { ...backup, async exportLatest() { verified = true; return entry; } };
+  const io = { async stat() { return { size: entry.envelope.length, isFile: () => true }; },
+    async readFile() { return entry.envelope; } };
+  const query = async (sql, params) => {
+    assert.equal(verified, true, "chain verification happens before any target SQL");
+    if (sql.startsWith("CREATE TABLE")) return [];
+    if (sql.startsWith("WITH restored")) {
+      row = { payload: params[1], version: params[2] };
+      return [{ version: row.version }];
+    }
+    return [row];
+  };
+  const result = await main(["restore", "--restore-empty", "--file", "recovery.json"],
+    { backup: service, env, io, query });
+  assert.equal(result.action, "restored_empty_primary");
+  assert.equal(row.payload, text);
+  assert.equal(row.version, entry.version);
+});

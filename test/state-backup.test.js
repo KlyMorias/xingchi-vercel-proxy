@@ -27,10 +27,15 @@ function memoryBackup() {
         const existing = records.get(id);
         if (existing && existing.commit_id !== commitId) return [];
         if (!existing) records.set(id, { source, version, commit_id: commitId, envelope });
-        const ordered = [...records.values()].filter(value => value.source === source)
-          .sort((a, b) => BigInt(a.version) > BigInt(b.version) ? -1 : 1);
-        for (const value of ordered.slice(RETAINED_SNAPSHOTS)) records.delete(`${source}:${value.version}`);
         return [{ version }];
+      }
+      if (sql.startsWith("WITH trimmed")) {
+        assert.match(sql, /WHERE source_id = \$1 ORDER BY version DESC LIMIT 100/);
+        const ordered = [...records.values()].filter(value => value.source === params[0])
+          .sort((a, b) => BigInt(a.version) > BigInt(b.version) ? -1 : 1);
+        const removed = ordered.slice(RETAINED_SNAPSHOTS);
+        for (const value of removed) records.delete(`${params[0]}:${value.version}`);
+        return [{ removed: String(removed.length) }];
       }
       assert.match(sql, /ORDER BY version DESC LIMIT 1$/);
       const latest = [...records.values()].filter(value => value.source === params[0])
@@ -79,6 +84,8 @@ test("out-of-order writers and retries preserve latest numeric revision and boun
   await service.replicate(entries[104]);
   for (let i = 103; i >= 0; i--) await service.replicate(entries[i]);
   await service.replicate(entries[104]);
+  await service.replicate(entries[0]);
+  assert.equal(database.records.size, RETAINED_SNAPSHOTS, "a delayed old insert must be visible to a separate prune");
   assert.equal(database.records.size, RETAINED_SNAPSHOTS);
   const restored = await service.restoreLatest();
   assert.equal(restored.version, "105");
@@ -86,6 +93,26 @@ test("out-of-order writers and retries preserve latest numeric revision and boun
   const collision = service.prepare(JSON.stringify(state(999, "2".repeat(32))), "105");
   await assert.rejects(service.replicate(collision), { code: "backup_integrity" });
   assert.equal((await service.restoreLatest()).state.usage.counter, 104);
+});
+
+test("pruning failure keeps the outbox pending until a successful idempotent retry", async () => {
+  const client = primary();
+  const database = memoryBackup();
+  let failPrune = true;
+  const backup = createStateBackup(async (...args) => {
+    if (failPrune && args[0].startsWith("WITH trimmed")) throw new Error("private prune diagnostic");
+    return database.query(...args);
+  }, { env });
+  const storage = createStateStore(client, { backup, warn: () => {} });
+  let callbacks = 0;
+  assert.equal(await storage.mutateState(draft => { callbacks++; return ++draft.usage.counter; }), 1);
+  assert.equal(database.records.size, 1, "the snapshot is committed even when pruning fails");
+  assert.equal(client.queue.size, 1, "acknowledgement waits for successful pruning");
+  failPrune = false;
+  await storage.flushBackups();
+  assert.equal(client.queue.size, 0);
+  assert.equal(database.records.size, 1);
+  assert.equal(callbacks, 1);
 });
 
 test("query failures and stalled connections are bounded and never expose driver secrets", async () => {

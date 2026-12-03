@@ -54,6 +54,14 @@ async function main(args, { env = process.env, backup = createStateBackup(undefi
     const envelope = (await io.readFile(filePath, "utf8")).trim();
     const snapshot = backup.decode(envelope);
     entry = { version: snapshot.version, commit_id: snapshot.commit_id, envelope };
+    // Reusing an old revision namespace would collide with already mirrored
+    // later commits and eventually fill the replacement primary's outbox.
+    // A file alone cannot prove which revision that independent chain reached.
+    let latest;
+    try { latest = await backup.exportLatest(); }
+    catch { throw fail("backup_source_verification_required"); }
+    if (BigInt(latest.version) > BigInt(entry.version)) throw fail("backup_stale_snapshot");
+    if (latest.version === entry.version && latest.commit_id !== entry.commit_id) throw fail("backup_integrity");
   } else entry = await backup.exportLatest();
   const snapshot = backup.decode(entry.envelope, entry);
   const run = query || neon(env.DATABASE_URL).query;
@@ -81,7 +89,8 @@ if (require.main === module) {
       // Never output database URLs, driver errors, decrypted data, hashes or
       // encryption keys. Known operation names are the only diagnostic enum.
       const allowed = new Set(["backup_usage", "backup_restore_configuration", "backup_integrity", "backup_missing",
-        "backup_unconfigured", "backup_restore_not_empty", "backup_restore_verification"]);
+        "backup_unconfigured", "backup_restore_not_empty", "backup_restore_verification", "backup_stale_snapshot",
+        "backup_source_verification_required"]);
       process.stderr.write(JSON.stringify({ ok: false, code: allowed.has(error?.code) ? error.code : "backup_operation_failed" }) + "\n");
       process.exitCode = 1;
     });

@@ -8,7 +8,10 @@ the durable outbox and is retried during subsequent reads and writes. At 16 pend
 snapshots, new state writes stop until backups recover. Successful account changes
 are never replayed because a later backup copy failed.
 
-The backup project retains the most recent 100 revisions per source ID. Revisions
+After each mirrored insert, a separate committed query prunes the backup project
+to the most recent 100 revisions per source ID. A failed prune keeps the primary
+outbox entry pending for retry. Concurrent inserts can briefly exceed 100 until
+their pruning completes. Revisions
 are ordered numerically, so delayed workers cannot replace the newest snapshot.
 Backups contain accounts, password hashes, sessions, personal key hashes, quotas,
 usage and request metadata. They contain no provider credentials or plaintext
@@ -58,6 +61,12 @@ separately. Local verification/export does not change either database.
 
 ## Restore into an empty replacement primary
 
+Before restoring, stop all writers for this source (both Vercel and Render).
+If the old primary is still accessible, flush its outbox before selecting the
+latest backup. Keep its writers stopped throughout restoration and switch both
+services to the replacement before accepting changes again. Two live primaries
+must never continue the same source/revision chain.
+
 1. Provision a new empty primary project and keep the existing backup project.
 2. In the private environment file, set `DATABASE_URL` to the **new** primary.
    Preserve the original source ID, encryption key, `KEY_HASH_SECRET` and backup URL.
@@ -65,7 +74,7 @@ separately. Local verification/export does not change either database.
 
 ```powershell
 node --env-file=.env.recovery.local scripts/state-backup.cjs restore --restore-empty
-# Offline envelope, still requires access to the new target primary:
+# Exported envelope, requires access to both the backup chain and new primary:
 node --env-file=.env.recovery.local scripts/state-backup.cjs restore --restore-empty --file work/state-backup.encrypted.json
 ```
 
@@ -75,6 +84,14 @@ with any state or pending backup records, preserves the original revision and
 commit ID, then reads back and compares exact bytes. It never overwrites accounts.
 If the network response is lost, inspect the new target before retrying: a
 successful insert makes a later retry refuse the now nonempty target.
+
+An exported file must be at least as recent as the independent backup's latest
+revision. Before running any SQL against the target, file-based restore checks
+that source chain and rejects an older file with `backup_stale_snapshot`. If the
+independent backup is unavailable, it stops with
+`backup_source_verification_required`. An offline file alone cannot establish a
+safe revision to resume in the existing chain; this CLI does not implement a new
+source/backup-chain recovery procedure.
 
 4. Configure Vercel and Render with the new primary URL and preserved recovery
    values. Confirm `flushBackups()` empties the outbox and `backupStatus()` reports
