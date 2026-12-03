@@ -81,6 +81,7 @@ test.beforeEach(() => {
   delete process.env.XINGCHI_SOL_API_KEY;
   delete process.env.XINGCHI_ASTRA_API_KEY;
   delete process.env.OMNIAI_API_KEY;
+  delete process.env.ADMIN_OMNIAI_API_KEY;
 });
 test.afterEach(() => {
   global.fetch = originalFetch;
@@ -397,7 +398,7 @@ test("serves the registered model locally after reserving the caller's minute qu
 test("routes each configured model to its own server credential across supported APIs and shared account quotas", async () => {
   process.env.XINGCHI_API_KEY = "legacy-sol-secret";
   process.env.XINGCHI_SOL_API_KEY = "dedicated-sol-secret";
-  process.env.XINGCHI_ASTRA_API_KEY = "astra-only-secret";
+  process.env.OMNIAI_API_KEY = "astra-only-secret";
   const token = "kly_" + "k".repeat(43);
   const reservations = [];
   const dispatch = handler.createHandler({ isConfigured: () => true,
@@ -437,27 +438,28 @@ test("Omniai model requests use its fixed Responses origin and Bearer key withou
     observed.push({ url, authorization: options.headers.get("authorization"), xApiKey: options.headers.get("x-api-key"), model: JSON.parse(options.body).model });
     return new Response(JSON.stringify({ ...responseFixture(), model: JSON.parse(options.body).model }), { headers: { "content-type": "application/json" } });
   };
-  for (const model of ["gpt-6.2-sol", "gpt-6.2-astra"]) {
+  for (const model of ["gpt-6-astra", "gpt-6.2-sol", "gpt-6.2-astra"]) {
     const res = makeResponse();
     await handler(makeRequest({ headers: { authorization: `Bearer kly_${"p".repeat(43)}`, "content-type": "application/json" },
       body: JSON.stringify({ model, input: "hello" }) }), res);
     assert.equal(res.statusCode, 200, res.body);
   }
   assert.deepEqual(observed, [
+    { url: "https://sub.omniai.cc/v1/responses", authorization: "Bearer omniai-provider-secret", xApiKey: null, model: "gpt-6-astra" },
     { url: "https://sub.omniai.cc/v1/responses", authorization: "Bearer omniai-provider-secret", xApiKey: null, model: "gpt-6.2-sol" },
     { url: "https://sub.omniai.cc/v1/responses", authorization: "Bearer omniai-provider-secret", xApiKey: null, model: "gpt-6.2-astra" },
   ]);
 });
 
 test("Astra streams preserve the selected model in Chat and Anthropic protocol adapters", async () => {
-  process.env.XINGCHI_ASTRA_API_KEY = "astra-only-secret";
+  process.env.OMNIAI_API_KEY = "astra-only-secret";
   process.env.UPSTREAM_AUTH_MODE = "x-api-key";
   const model = "gpt-6-astra";
   let calls = 0;
   global.fetch = async (_url, options) => {
     calls++;
-    assert.equal(options.headers.get("x-api-key"), "astra-only-secret");
-    assert.equal(options.headers.get("authorization"), null);
+    assert.equal(options.headers.get("x-api-key"), null);
+    assert.equal(options.headers.get("authorization"), "Bearer astra-only-secret");
     assert.equal(JSON.parse(options.body).model, model);
     return new Response(eventFrame({ type: "response.completed", response: { ...responseFixture(), model } }), {
       headers: { "content-type": "text/event-stream" },
@@ -476,9 +478,34 @@ test("Astra streams preserve the selected model in Chat and Anthropic protocol a
   assert.equal(calls, 2);
 });
 
+test("every Omniai model routes administrators through their verified role credential", async () => {
+  process.env.OMNIAI_API_KEY = "regular-omniai-secret";
+  process.env.ADMIN_OMNIAI_API_KEY = "admin-omniai-secret";
+  const models = ["gpt-6-astra", "gpt-6.2-sol", "gpt-6.2-astra"];
+  const observed = [];
+  const dispatch = handler.createHandler({ isConfigured: () => true,
+    reserve: async (_token, { request }) => {
+      assert.deepEqual(request.modelConfiguredByRole, { user: true, admin: true });
+      return { ok: true, reservation: null, isAdmin: true };
+    } });
+  global.fetch = async (url, options) => {
+    const payload = JSON.parse(options.body);
+    observed.push({ url, model: payload.model, credential: options.headers.get("authorization"), reasoning: payload.reasoning });
+    return new Response(JSON.stringify({ ...responseFixture(), model: payload.model }), { headers: { "content-type": "application/json" } });
+  };
+  for (const model of models) {
+    const res = makeResponse();
+    await dispatch(makeRequest({ headers: { authorization: `Bearer kly_${"k".repeat(43)}`, "content-type": "application/json" },
+      body: JSON.stringify({ model, input: "hello", reasoning: { effort: "high" } }) }), res);
+    assert.equal(res.statusCode, 200, res.body);
+  }
+  assert.deepEqual(observed, models.map(model => ({ url: "https://sub.omniai.cc/v1/responses", model,
+    credential: "Bearer admin-omniai-secret", reasoning: { effort: "high" } })));
+});
+
 test("catalog lists only configured model IDs and omitting model still defaults to Sol", async () => {
   process.env.XINGCHI_API_KEY = "fallback-sol-secret";
-  process.env.XINGCHI_ASTRA_API_KEY = "astra-only-secret";
+  process.env.OMNIAI_API_KEY = "astra-only-secret";
   const headers = { authorization: "Bearer kly_" + "k".repeat(43), "content-type": "application/json" };
   let seen;
   global.fetch = async (_url, options) => { seen = { credential: options.headers.get("authorization"), payload: JSON.parse(options.body) }; return successfulResponse(); };
@@ -489,12 +516,12 @@ test("catalog lists only configured model IDs and omitting model still defaults 
   assert.equal(seen.payload.model, "gpt-6.1-sol");
   const both = makeResponse();
   await handler(makeRequest({ method: "GET", path: "v1/models", headers }), both);
-  assert.deepEqual(JSON.parse(both.body).data.map(({ id }) => id), ["gpt-6.1-sol", "gpt-6-astra"]);
+  assert.deepEqual(JSON.parse(both.body).data.map(({ id }) => id), ["gpt-6.1-sol", "gpt-6-astra", "gpt-6.2-sol", "gpt-6.2-astra"]);
   assert.equal(both.body.includes("secret"), false);
   delete process.env.XINGCHI_API_KEY;
   const astra = makeResponse();
   await handler(makeRequest({ method: "GET", path: "v1/models", headers }), astra);
-  assert.deepEqual(JSON.parse(astra.body).data.map(({ id }) => id), ["gpt-6-astra"]);
+  assert.deepEqual(JSON.parse(astra.body).data.map(({ id }) => id), ["gpt-6-astra", "gpt-6.2-sol", "gpt-6.2-astra"]);
   const missingDefault = makeResponse();
   await handler(makeRequest({ headers }), missingDefault);
   assert.equal(missingDefault.statusCode, 503, "Astra cannot silently replace an omitted Sol model");
