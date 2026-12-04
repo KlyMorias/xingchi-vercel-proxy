@@ -57,7 +57,25 @@ Modellerdeki gözlenen durum, yalnızca hesabının bu saklama aralığındaki s
 
 Paneldeki [kurulum rehberi](https://klyapi.vercel.app/key#setup), seçilen model için `config.toml` örneğini kopyalar veya indirir. Yeni oluşturulan kişisel `kly_` anahtarı bu sayfa açıkken kopyalama ve indirmeye eklenir; sonraki ziyaretlerde örnekteki yer tutucuyu kendi anahtarınla değiştir. Kaynak sağlayıcının anahtarı bu dosyaya veya tarayıcıya eklenmez. Büyük veya uzunluğu bilinmeyen gövdeler için panel ayrıca `klyapi-large.config.toml` profili üretebilir; desteklenen tarayıcıda kullanıcı `.codex` klasörünü seçerek profile doğrudan kaydeder, mevcut yönetilen profili yedekler ve başka adlı dosyaların üzerine yazmaz. Tarayıcı klasör erişimini desteklemiyorsa profili indirip `.codex` klasörüne taşı. Bu profil büyük istekleri Vercel yerine doğrudan Render geçidine yollar; küçük ve olağan istekler için mevcut Vercel profili kullanılmaya devam eder. CLI profilini `codex --profile klyapi-large` ile seç. Render Free uykudan yeni açılıyorsa bu doğrudan büyük istek ilk çağrıda yaklaşık bir dakika bekleyebilir.
 
-Ayarları kullanıcı düzeyindeki `%USERPROFILE%\.codex\config.toml` (Windows) veya `~/.codex/config.toml` dosyasıyla birleştir; mevcut seçenekleri ve eklentileri koru, aynı TOML bölümünü iki kez tanımlama. Uygulamayı yeniden açıp yeni sohbet başlat. Örnek `KlyAPI` sağlayıcısını ve Responses protokolünü seçer. Uzun sohbetlerde geçmişin aşırı büyümemesi için `model_auto_compact_token_limit = 64000` ile daha erken otomatik özetleme önerir; düşünme düzeyi değişmez. WebSocket kapalıdır. Güncel Codex istemcisi özel sağlayıcılarda istek sıkıştırmasını kullanmadığı için bu özellik örnekte kapalı bırakılır. `/models` OpenAI biçiminde olduğundan Codex-native katalog bekleyen `model_catalog_url` kullanılmaz. Görsel üretimi için örnek ayrıca `KlyAPIImages` MCP aracını ve seçili kişisel anahtarla kimlik doğrulamayı ekler; yeni sohbet açtıktan sonra “bir görsel oluştur” istemi `generate_image` aracını kullanır. Sağlayıcı görsel anahtarı yalnızca Vercel sunucusunda tutulur. Sağlayıcı bağlantısının kullanıcı ayarlarında tanımlanması [resmi yapılandırma rehberinde](https://learn.chatgpt.com/docs/config-file/config-advanced) açıklanır. Örnek düşünme düzeyini veya yerel erişim izinlerini değiştirmez.
+Ayarları kullanıcı düzeyindeki `%USERPROFILE%\.codex\config.toml` (Windows) veya `~/.codex/config.toml` dosyasıyla birleştir; mevcut seçenekleri ve eklentileri koru, aynı TOML bölümünü iki kez tanımlama. Uygulamayı yeniden açıp yeni sohbet başlat. Örnek `KlyAPI` sağlayıcısını ve Responses protokolünü seçer. Uzun sohbetlerde geçmişin aşırı büyümemesi için `model_auto_compact_token_limit = 64000` ile daha erken otomatik özetleme önerir; düşünme düzeyi değişmez. WebSocket kapalıdır. Güncel Codex istemcisi özel sağlayıcılarda istek sıkıştırmasını kullanmadığı için bu özellik örnekte kapalı bırakılır. Görsel üretimi için örnek ayrıca `KlyAPIImages` MCP aracını ve seçili kişisel anahtarla kimlik doğrulamayı ekler; yeni sohbet açtıktan sonra “bir görsel oluştur” istemi `generate_image` aracını kullanır. Sağlayıcı görsel anahtarı yalnızca Vercel sunucusunda tutulur. Sağlayıcı bağlantısının kullanıcı ayarlarında tanımlanması [resmi yapılandırma rehberinde](https://learn.chatgpt.com/docs/config-file/config-advanced) açıklanır. Örnek düşünme düzeyini veya yerel erişim izinlerini değiştirmez.
+
+Güncel Codex’te model seçicisi, hesabına açık metin modellerini kişisel KlyAPI anahtarınla yükler. Panelin ürettiği ayarlarda `[model_providers.KlyAPI]` altında `model_catalog_url`, `[features]` altında `api_key_model_discovery = true` bulunur. Her iki profil model listesini `https://klyapi.vercel.app/api/v1/codex/models` adresinden alır. Büyük istek profili üretim isteklerini doğrudan Render’a gönderir. Eski ayarlarında üst düzey bir `model_catalog_json` satırı varsa kaldır. Bu satır yerel dosyaya öncelik verir ve canlı katalog okunmaz.
+
+Eski CLI bu seçenekleri tanımıyorsa Codex’i güncelle. Güncelleyemiyorsan katalog dosyasını kişisel anahtarınla indir. Aşağıdaki komutlar anahtarı oturumunda tanımlı `KLYAPI_API_KEY` ortam değişkeninden okur.
+
+Windows PowerShell
+
+```powershell
+Invoke-WebRequest -Uri 'https://klyapi.vercel.app/api/v1/codex/models' -Headers @{ Authorization = "Bearer $env:KLYAPI_API_KEY" } -OutFile 'klyapi-models.json'
+```
+
+macOS / Linux
+
+```sh
+curl --fail --silent --show-error -H "Authorization: Bearer $KLYAPI_API_KEY" 'https://klyapi.vercel.app/api/v1/codex/models' -o klyapi-models.json
+```
+
+İndirme başarılı olduğunda `klyapi-models.json` dosyasını `config.toml` ile aynı klasöre taşı. Eski CLI için `model_catalog_url` ve `api_key_model_discovery` satırlarını kaldırıp ilk TOML bölümünden önce `model_catalog_json = "klyapi-models.json"` satırını ekle. Model erişimin değiştiğinde dosyayı yeniden indir.
 
 ## Arayüz dilleri
 

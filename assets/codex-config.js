@@ -6,6 +6,7 @@
   "use strict";
   const PLACEHOLDER = "YOUR_KLYAPI_API_KEY";
   const LARGE_PROFILE_MARKER = "# KLYAPI managed profile: klyapi-large";
+  const STANDARD_BASE_URL = "https://klyapi.vercel.app/api/v1";
   const LARGE_REQUEST_BASE_URL = "https://klyapi-large-requests.onrender.com/api/v1";
   const MODELS = Object.freeze(["gpt-6.1-sol", "gpt-6-astra", "gpt-6.2-sol", "gpt-6.2-astra"]);
   function build(key, model, { baseUrl, marker = "" } = {}) {
@@ -24,6 +25,7 @@
       "[model_providers.KlyAPI]",
       'name = "KlyAPI"',
       `base_url = "${baseUrl}"`,
+      `model_catalog_url = "${STANDARD_BASE_URL}/codex/models"`,
       'wire_api = "responses"',
       "requires_openai_auth = false",
       `experimental_bearer_token = "${token}"`,
@@ -39,6 +41,7 @@
       "enabled_tools = [\"generate_image\"]",
       "",
       "[features]",
+      "api_key_model_discovery = true",
       "image_generation = true",
       "goals = true",
       "enable_request_compression = false",
@@ -46,7 +49,7 @@
     ].join("\n");
   }
   function buildConfig(key, model) {
-    return build(key, model, { baseUrl: "https://klyapi.vercel.app/api/v1" });
+    return build(key, model, { baseUrl: STANDARD_BASE_URL });
   }
   function buildLargeProfileConfig(key, model) {
     return build(key, model, { baseUrl: LARGE_REQUEST_BASE_URL, marker: LARGE_PROFILE_MARKER });

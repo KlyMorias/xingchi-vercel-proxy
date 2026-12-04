@@ -7,11 +7,12 @@ test("Codex config contains the fixed Responses provider and requested supported
   const config = buildConfig();
   assert.match(config, /^model_provider = "KlyAPI"\nmodel = "gpt-6\.1-sol"\nreview_model = "gpt-6\.1-sol"\nmodel_auto_compact_token_limit = 64000\nweb_search = "live"/);
   assert.match(config, /\[model_providers\.KlyAPI\][\s\S]*base_url = "https:\/\/klyapi\.vercel\.app\/api\/v1"/);
+  assert.ok(config.includes('model_catalog_url = "https://klyapi.vercel.app/api/v1/codex/models"'));
   assert.match(config, /wire_api = "responses"\nrequires_openai_auth = false/);
   assert.match(config, /supports_websockets = false\nstream_idle_timeout_ms = 300000/);
-  assert.match(config, /\[features\]\nimage_generation = true\ngoals = true\nenable_request_compression = false\n$/);
+  assert.match(config, /\[features\]\napi_key_model_discovery = true\nimage_generation = true\ngoals = true\nenable_request_compression = false\n$/);
   assert.match(config, /\[mcp_servers\.KlyAPIImages\]\nurl = "https:\/\/klyapi\.vercel\.app\/mcp\/images"\nhttp_headers = \{ Authorization = "Bearer YOUR_KLYAPI_API_KEY" \}\nenabled = true\nstartup_timeout_sec = 30\ntool_timeout_sec = 300\nenabled_tools = \["generate_image"\]/);
-  for (const unsupported of ["model_catalog_url", "api_key_model_discovery", "disable_response_storage", "x-openai-actor-authorization"]) {
+  for (const unsupported of ["model_catalog_json", "disable_response_storage", "x-openai-actor-authorization"]) {
     assert.equal(config.includes(unsupported), false);
   }
   assert.equal(config.includes(`experimental_bearer_token = "${PLACEHOLDER}"`), true);
@@ -37,11 +38,12 @@ test("model selection accepts the exact configured catalog ids and rejects TOML 
   }
 });
 
-test("large Codex profile routes directly to the 50 MiB gateway and keeps image MCP on Vercel", () => {
+test("large Codex profile uses Render for generation and Vercel for its catalog and image MCP", () => {
   const token = "kly_" + "C".repeat(43);
   const config = buildLargeProfileConfig(token, "gpt-6-astra");
   assert.ok(config.startsWith(`${LARGE_PROFILE_MARKER}\n`));
   assert.ok(config.includes(`base_url = "${LARGE_REQUEST_BASE_URL}"`));
+  assert.ok(config.includes('model_catalog_url = "https://klyapi.vercel.app/api/v1/codex/models"'));
   assert.ok(config.includes('url = "https://klyapi.vercel.app/mcp/images"'));
   assert.ok(config.includes(`experimental_bearer_token = "${token}"`));
   assert.ok(config.includes(`http_headers = { Authorization = "Bearer ${token}" }`));
@@ -69,10 +71,11 @@ test("default and personal-key config files parse as TOML without duplicate tabl
       assert.equal(config.model_provider, "KlyAPI");
       assert.equal(config.model_providers.KlyAPI.wire_api, "responses");
       assert.equal(config.model_providers.KlyAPI.base_url, baseUrl);
+      assert.equal(config.model_providers.KlyAPI.model_catalog_url, "https://klyapi.vercel.app/api/v1/codex/models");
       assert.equal(config.model_providers.KlyAPI.requires_openai_auth, false);
       assert.equal(config.model_providers.KlyAPI.experimental_bearer_token, key || PLACEHOLDER);
       assert.equal(config.model_auto_compact_token_limit, 64000);
-      assert.deepEqual(config.features, { image_generation: true, goals: true, enable_request_compression: false });
+      assert.deepEqual(config.features, { api_key_model_discovery: true, image_generation: true, goals: true, enable_request_compression: false });
       assert.equal(config.mcp_servers.KlyAPIImages.enabled, true);
       assert.deepEqual(config.mcp_servers.KlyAPIImages.enabled_tools, ["generate_image"]);
       assert.equal(config.mcp_servers.KlyAPIImages.http_headers.Authorization, `Bearer ${key || PLACEHOLDER}`);

@@ -1,7 +1,24 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { DEFAULT_MODEL, availableModels, resolveModel, modelCatalog, modelAccess, serviceInfo } = require("../lib/models");
+const { codexCatalog } = require("../lib/codex-catalog");
 const status = require("../api/status").createHandler({ isConfigured: () => true, readState: async () => ({}) });
+
+test("Codex gets the same role-filtered enabled models and reviewed reasoning options", () => {
+  const env = { XINGCHI_SOL_API_KEY: "private-sol", ADMIN_OMNIAI_API_KEY: "private-admin" };
+  const access = { "gpt-6.2-sol": false };
+  for (const isAdmin of [false, true]) {
+    const catalog = modelCatalog(env, access, { isAdmin });
+    const native = codexCatalog(catalog);
+    assert.deepEqual(native.models.map(row => row.slug), catalog.data.map(row => row.id));
+    assert.deepEqual(native.models.map(row => row.slug), isAdmin
+      ? ["gpt-6.1-sol", "gpt-6-astra", "gpt-6.2-astra"] : ["gpt-6.1-sol"]);
+    assert.ok(native.models.every(row => row.visibility === "list" && row.supported_in_api));
+    assert.ok(native.models.every(row => row.supported_reasoning_levels.some(level => level.effort === "ultra")));
+    assert.doesNotMatch(JSON.stringify(native), /private-|xingchi|omniai|https?:|api_key/i);
+  }
+  assert.deepEqual(codexCatalog(modelCatalog({})), { models: [] });
+});
 
 test("legacy Xingchi Astra balance configuration does not disable or annotate the Omniai model", () => {
   const models = availableModels({ OMNIAI_API_KEY: "private-astra-credential", XINGCHI_ASTRA_API_KEY: "unused-legacy-key",

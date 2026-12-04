@@ -264,7 +264,15 @@ test("only exact public API aliases and the health endpoint are exposed", async 
     assert.equal(result.status, 200, result.body);
     assert.equal(JSON.parse(result.body).object, "list");
   }
-  assert.equal(reservations, 3);
+  for (const path of ["/v1/codex/models", "/api/codex/models", "/api/v1/codex/models?client_version=0.173.0"]) {
+    const result = await request(port, { path, method: "GET", body: "" });
+    assert.equal(result.status, 200);
+    assert.equal(result.headers["cache-control"], "no-store");
+    assert.deepEqual(JSON.parse(result.body), { models: [] });
+    const unauthorized = await request(port, { path, method: "GET", body: "", headers: { authorization: undefined } });
+    assert.equal(unauthorized.status, 401);
+  }
+  assert.equal(reservations, 6);
   const wrongMethod = await request(port, { path: "/v1/responses", method: "GET", body: "" });
   assert.equal(wrongMethod.status, 405);
   assert.equal(wrongMethod.headers.allow, "POST, OPTIONS");

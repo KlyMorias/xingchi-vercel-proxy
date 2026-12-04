@@ -150,6 +150,62 @@ test("prompt starters ignore connecting and streaming clicks and work again afte
   assert.equal(fixture.requests.length, 1);
 });
 
+test("long text requests stay active while headers or SSE keepalives arrive", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let resolveFetch;
+  let stream;
+  const body = new ReadableStream({ start(controller) { stream = controller; } });
+  const fixture = playgroundFixture(() => new Promise((resolve) => { resolveFetch = resolve; }));
+  t.after(() => fixture.instance.dispose());
+  const submission = fixture.ui.form.emit("submit");
+  const { signal } = fixture.requests[0][1];
+
+  t.mock.timers.tick(280_000);
+  assert.equal(signal.aborted, false);
+  resolveFetch(new Response(body, { headers: { "content-type": "text/event-stream" } }));
+  await new Promise(setImmediate);
+  t.mock.timers.tick(180_000);
+  assert.equal(signal.aborted, false);
+  stream.enqueue(Buffer.from(": ping\n\n"));
+  await new Promise(setImmediate);
+  t.mock.timers.tick(180_000);
+  assert.equal(signal.aborted, false);
+
+  stream.enqueue(Buffer.from(frame({ type: "response.completed", response: final() })));
+  await submission;
+  assert.equal(fixture.ui.status.dataset.state, "complete");
+  assert.equal(fixture.ui.output.textContent, "Merhaba 🌍");
+  t.mock.timers.tick(310_000);
+  assert.equal(signal.aborted, false);
+});
+
+test("image downloads refresh the idle timeout and discard a stalled partial response", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let stream;
+  const fixture = playgroundFixture(async (_url, { signal }) => {
+    const body = new ReadableStream({ start(controller) { stream = controller; } });
+    signal.addEventListener("abort", () => stream.error(signal.reason), { once: true });
+    return new Response(body, { headers: { "content-type": "application/json" } });
+  });
+  t.after(() => fixture.instance.dispose());
+  fixture.instance.setMode("image");
+  const submission = fixture.ui.form.emit("submit");
+  const { signal } = fixture.requests[0][1];
+  stream.enqueue(Buffer.from('{"data":[{"b64_json":"'));
+  await new Promise(setImmediate);
+  t.mock.timers.tick(280_000);
+  stream.enqueue(Buffer.from("iVBORw0K"));
+  await new Promise(setImmediate);
+  t.mock.timers.tick(309_999);
+  assert.equal(signal.aborted, false);
+  t.mock.timers.tick(1);
+  assert.equal(signal.aborted, true);
+  await submission;
+  assert.equal(fixture.ui.status.textContent, "Zaman aşımı");
+  assert.match(fixture.ui.error.textContent, /uzun süre veri gelmedi/);
+  assert.equal(fixture.ui["image-result"].hidden, true);
+});
+
 test("prompt starters recover after a failed request and dispose removes their listeners", async (t) => {
   const fixture = playgroundFixture(async () => { throw new Error("Offline"); });
   t.after(() => fixture.instance.dispose());

@@ -4,6 +4,7 @@ const { messagesRequestToResponses, messageFromResponse, createMessagesStream } 
 const { collectResponse, streamResponse } = require("../lib/responses-transport");
 const { startKeepalive } = require("../lib/client-keepalive");
 const { DEFAULT_MODEL, resolveModel, modelConfiguredByRole } = require("../lib/models");
+const { codexCatalog } = require("../lib/codex-catalog");
 const { readJsonBody } = require("../lib/request-body");
 const { estimatedTokens, actualTokens } = require("../lib/token-usage");
 const { prepareConversationHistory } = require("../lib/conversation-history");
@@ -12,6 +13,7 @@ const { normalizeProviderError } = require("../lib/provider-errors");
 const UPSTREAM_ORIGIN = "https://api.xingchiapi.com";
 const ALLOWED_ROUTES = new Set([
   "GET v1/models",
+  "GET v1/codex/models",
   "POST v1/messages",
   "POST v1/chat/completions",
   "POST v1/responses",
@@ -279,7 +281,7 @@ return async function handler(req, res) {
     res.statusCode = 200;
     res.setHeader("content-type", "application/json; charset=utf-8");
     res.setHeader("cache-control", "no-store");
-    res.end(JSON.stringify(catalog));
+    res.end(JSON.stringify(path === "v1/codex/models" ? codexCatalog(catalog) : catalog));
     return;
   }
 

@@ -40,14 +40,15 @@
           <p>Anahtarların, modellerin ve fikirlerin burada.</p>
         </div>
 
-        <form id="login-form" class="auth-form">
+        <!-- The login client sends JSON. Native submission must never transmit credentials. -->
+        <form id="login-form" class="auth-form" method="dialog">
           <div class="form-message" id="login-message" role="alert" hidden></div>
           <label class="field-label" for="login-username">Kullanıcı adı</label>
-          <input class="form-input" id="login-username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="32" placeholder="Kullanıcı adını gir">
+          <input class="form-input" id="login-username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="32" placeholder="Kullanıcı adını gir">
 
           <label class="field-label" for="login-password">Şifre</label>
           <div class="password-input">
-            <input class="form-input" id="login-password" name="password" type="password" autocomplete="current-password" required maxlength="128" placeholder="Şifreni gir">
+            <input class="form-input" id="login-password" type="password" autocomplete="current-password" required maxlength="128" placeholder="Şifreni gir">
             <button type="button" id="toggle-password" aria-label="Şifreyi göster" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
           </div>
 

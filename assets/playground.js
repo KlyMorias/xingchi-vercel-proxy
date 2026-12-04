@@ -17,7 +17,8 @@
   const MAX_EVENT_LENGTH = 2_000_000;
   const MAX_RESPONSE_LENGTH = 8_000_000;
   const MAX_IMAGE_RESPONSE_LENGTH = 20 * 1024 * 1024;
-  const TIMEOUT_MS = 120_000;
+  // Allow the API's 300-second execution window plus time to deliver its response.
+  const IDLE_TIMEOUT_MS = 310_000;
   const keyPattern = /^kly_[A-Za-z0-9_-]{43}$/;
 
   function fail(message, code = "invalid_response") {
@@ -249,7 +250,7 @@
     } };
   }
 
-  async function readText(response, maximum = MAX_EVENT_LENGTH) {
+  async function readText(response, maximum = MAX_EVENT_LENGTH, onActivity) {
     if (!response.body?.getReader) {
       const text = await response.text();
       if (text.length > maximum) throw fail("API yanıtı çok büyük.", "response_too_large");
@@ -261,6 +262,7 @@
     try {
       while (true) {
         const { done, value } = await reader.read();
+        if (value?.byteLength) onActivity?.();
         text += done ? decoder.decode() : decoder.decode(value, { stream: true });
         if (text.length > maximum) throw fail("API yanıtı çok büyük.", "response_too_large");
         if (done) return text;
@@ -271,10 +273,10 @@
     }
   }
 
-  async function consumeResponse(response, { onUpdate = () => {}, signal } = {}) {
+  async function consumeResponse(response, { onUpdate = () => {}, onActivity, signal } = {}) {
     const accumulator = createResponseAccumulator();
     if (!(response.headers.get("content-type") || "").toLowerCase().includes("text/event-stream")) {
-      const raw = await readText(response, response.ok ? MAX_RESPONSE_LENGTH : 32_000);
+      const raw = await readText(response, response.ok ? MAX_RESPONSE_LENGTH : 32_000, onActivity);
       let value;
       try { value = JSON.parse(raw); }
       catch { throw response.ok ? fail("API geçerli bir JSON yanıtı döndürmedi.") : apiError(null, response.status); }
@@ -284,7 +286,7 @@
       return accumulator.finish();
     }
     if (!response.ok) {
-      const raw = await readText(response, 32_000);
+      const raw = await readText(response, 32_000, onActivity);
       let value;
       try { value = JSON.parse(raw); } catch { /* Use a safe HTTP error. */ }
       throw apiError(value, response.status);
@@ -304,6 +306,7 @@
         if (signal?.aborted) throw Object.assign(new Error("Aborted"), { name: "AbortError" });
         const { value, done } = await reader.read();
         if (done) { parser.end(); break; }
+        if (value.byteLength) onActivity?.();
         totalBytes += value.byteLength;
         if (totalBytes > MAX_RESPONSE_LENGTH) throw fail("API yanıtı çok büyük.", "response_too_large");
         parser.push(value);
@@ -362,6 +365,15 @@
     let statusKind = "idle";
     let errorMessage = "";
     const now = () => performance.now();
+    function resetIdleTimeout() {
+      clearTimeout(timeout);
+      if (controller.signal.aborted) return;
+      timeout = setTimeout(() => {
+        if (controller.signal.aborted) return;
+        abortReason = "timeout";
+        controller.abort();
+      }, IDLE_TIMEOUT_MS);
+    }
     function listen(node, event, listener) { node.addEventListener(event, listener); listeners.push(() => node.removeEventListener(event, listener)); }
     function status(label, kind = "idle") { statusMessage = label; statusKind = kind; ui.status.textContent = translate(label); ui.status.dataset.state = kind; }
     function renderMetrics() {
@@ -520,18 +532,20 @@
       controller = new AbortController(); abortReason = ""; output = ""; imageSource = ""; imageFormat = "webp";
       tokens = null; inputTokens = null; totalTokens = null; usageStatus = "pending"; firstToken = null; elapsed = 0; started = now();
       ui.empty.textContent = translate("Görsel hazırlanıyor…"); setBusy(true); status("Görsel hazırlanıyor…", "loading"); renderOutput();
-      ticker = setInterval(renderMetrics, 250); timeout = setTimeout(() => { abortReason = "timeout"; controller.abort(); }, TIMEOUT_MS);
+      ticker = setInterval(renderMetrics, 250);
+      resetIdleTimeout();
       let outcome = "error";
       try {
         const response = await fetch("/api/v1/images/generations", { method: "POST", credentials: "same-origin", cache: "no-store",
           headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(payload), signal: controller.signal });
-        const raw = await readText(response, response.ok ? MAX_IMAGE_RESPONSE_LENGTH : 32_000);
+        resetIdleTimeout();
+        const raw = await readText(response, response.ok ? MAX_IMAGE_RESPONSE_LENGTH : 32_000, resetIdleTimeout);
         let value; try { value = JSON.parse(raw); } catch { throw response.ok ? fail("API geçerli bir JSON görsel yanıtı döndürmedi.", "invalid_image_response") : apiError(null, response.status); }
         const result = parseImageResponse(value, response.status); imageSource = result.source; imageFormat = result.format;
         if (result.usage) { inputTokens = result.usage.inputTokens; tokens = result.usage.outputTokens; totalTokens = result.usage.totalTokens; usageStatus = "reported"; } else usageStatus = "unavailable";
         firstToken = now() - started; outcome = "completed"; status("Görsel hazır", "complete");
       } catch (error) {
-        if (controller.signal.aborted) { outcome = abortReason === "timeout" ? "timeout" : "cancelled"; status(abortReason === "timeout" ? "Zaman aşımı" : "Durduruldu", "warning"); if (abortReason === "timeout") showError("120 saniye içinde tamamlanamadı. Yeniden deneyebilirsin."); }
+        if (controller.signal.aborted) { outcome = abortReason === "timeout" ? "timeout" : "cancelled"; status(abortReason === "timeout" ? "Zaman aşımı" : "Durduruldu", "warning"); if (abortReason === "timeout") showError("Sunucudan uzun süre veri gelmedi. Yeniden deneyebilirsin."); }
         else { status("Görsel oluşturulamadı", "error"); showError(error.code ? error.message : "Görsel API bağlantısı kesildi veya kurulamadı."); }
       } finally {
         clearTimeout(timeout); clearInterval(ticker); elapsed = now() - started; setBusy(false); if (usageStatus === "pending") usageStatus = "unavailable";
@@ -567,13 +581,14 @@
       status("Bağlanıyor…", "loading");
       renderOutput();
       ticker = setInterval(renderMetrics, 250);
-      timeout = setTimeout(() => { abortReason = "timeout"; controller.abort(); }, TIMEOUT_MS);
+      resetIdleTimeout();
       let outcome = "error";
       try {
         const response = await fetch("/api/v1/responses", { method: "POST", credentials: "same-origin", cache: "no-store",
           headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", Accept: "text/event-stream" },
           body: JSON.stringify(payload), signal: controller.signal });
-        const result = await consumeResponse(response, { signal: controller.signal, onUpdate(snapshot) {
+        resetIdleTimeout();
+        const result = await consumeResponse(response, { signal: controller.signal, onActivity: resetIdleTimeout, onUpdate(snapshot) {
           if (snapshot.text && firstToken === null) firstToken = now() - started;
           output = snapshot.text;
           tokens = snapshot.outputTokens;
@@ -595,7 +610,7 @@
         if (controller.signal.aborted) {
           outcome = abortReason === "timeout" ? "timeout" : "cancelled";
           status(abortReason === "timeout" ? "Zaman aşımı" : "Durduruldu", "warning");
-          if (abortReason === "timeout") showError("120 saniye içinde tamamlanamadı. Görünen metin kısmi olabilir; daha kısa bir istemle yeniden deneyebilirsin.");
+          if (abortReason === "timeout") showError("Sunucudan uzun süre veri gelmedi. Görünen metin kısmi olabilir.");
         } else {
           status("İstek tamamlanamadı", "error");
           showError(error.code ? error.message : "API bağlantısı kesildi veya kurulamadı. Görünen metin kısmi olabilir.");
