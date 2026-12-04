@@ -20,10 +20,22 @@ test("Codex gets the same role-filtered enabled models and reviewed reasoning op
   assert.deepEqual(codexCatalog(modelCatalog({})), { models: [] });
 });
 
+test("Codex picker uses short display names and accepts photo attachments for every model", () => {
+  const env = { XINGCHI_SOL_API_KEY: "test-sol", OMNIAI_API_KEY: "test-omniai" };
+  const { models } = codexCatalog(modelCatalog(env));
+  assert.deepEqual(models.map(model => [model.slug, model.display_name]), [
+    ["gpt-6.1-sol", "6.1 Sol"],
+    ["gpt-6-astra", "6 Astra"],
+    ["gpt-6.2-sol", "6.2 Sol"],
+    ["gpt-6.2-astra", "6.2 Astra"],
+  ]);
+  for (const model of models) assert.deepEqual(model.input_modalities, ["text", "image"], model.slug);
+});
+
 test("legacy Xingchi Astra balance configuration does not disable or annotate the Omniai model", () => {
   const models = availableModels({ OMNIAI_API_KEY: "private-astra-credential", XINGCHI_ASTRA_API_KEY: "unused-legacy-key",
     XINGCHI_ASTRA_BALANCE_REQUIRED: "true" });
-  assert.deepEqual(models[0], { id: "gpt-6-astra", name: "GPT 6 Astra" });
+  assert.deepEqual(models[0], { id: "gpt-6-astra", name: "6 Astra" });
   assert.equal(JSON.stringify(models).includes("private-astra-credential"), false);
 });
 
@@ -37,7 +49,7 @@ test("registry uses exact verified IDs, dedicated credentials and Sol-only legac
   assert.equal(resolveModel("gpt-6.1-astra", env), null);
   assert.equal(resolveModel("GPT-6-ASTRA", env), null);
   assert.equal(resolveModel("constructor", env), null);
-  assert.deepEqual(availableModels(env), [{ id: "gpt-6.1-sol", name: "GPT 6.1 Sol" }]);
+  assert.deepEqual(availableModels(env), [{ id: "gpt-6.1-sol", name: "6.1 Sol" }]);
   assert.deepEqual(availableModels({ XINGCHI_SOL_API_KEY: "  ", XINGCHI_ASTRA_API_KEY: "unused-astra" }), []);
   assert.deepEqual(modelCatalog({}), { object: "list", data: [] });
 });
@@ -46,16 +58,16 @@ test("Omniai models use the dedicated credential, fixed origin and bearer authen
   const key = "private-omniai-provider-credential";
   const env = { OMNIAI_API_KEY: key };
   assert.deepEqual(availableModels(env), [
-    { id: "gpt-6-astra", name: "GPT 6 Astra" },
-    { id: "gpt-6.2-sol", name: "GPT 6.2 Sol" },
-    { id: "gpt-6.2-astra", name: "GPT 6.2 Astra" },
+    { id: "gpt-6-astra", name: "6 Astra" },
+    { id: "gpt-6.2-sol", name: "6.2 Sol" },
+    { id: "gpt-6.2-astra", name: "6.2 Astra" },
   ]);
   assert.deepEqual(resolveModel("gpt-6.2-sol", env), {
-    id: "gpt-6.2-sol", name: "GPT 6.2 Sol", apiKey: key, protocol: "responses", authMode: "authorization", origin: "https://sub.omniai.cc",
+    id: "gpt-6.2-sol", name: "6.2 Sol", apiKey: key, protocol: "responses", authMode: "authorization", origin: "https://sub.omniai.cc",
   });
   assert.equal(resolveModel("gpt-6.2-astra", env).origin, "https://sub.omniai.cc");
   assert.deepEqual(resolveModel("gpt-6-astra", env), {
-    id: "gpt-6-astra", name: "GPT 6 Astra", apiKey: key, protocol: "responses", authMode: "authorization", origin: "https://sub.omniai.cc",
+    id: "gpt-6-astra", name: "6 Astra", apiKey: key, protocol: "responses", authMode: "authorization", origin: "https://sub.omniai.cc",
   });
   assert.equal(resolveModel("gpt-6.2-sol", { XINGCHI_SOL_API_KEY: "other" }).apiKey, null);
   assert.equal(JSON.stringify(availableModels(env)).includes(key), false);

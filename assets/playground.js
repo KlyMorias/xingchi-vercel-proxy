@@ -6,7 +6,7 @@
   "use strict";
 
   const MODEL_IDS = Object.freeze(["gpt-6.1-sol", "gpt-6-astra", "gpt-6.2-sol", "gpt-6.2-astra"]);
-  const MODEL_NAMES = Object.freeze({ "gpt-6.1-sol": "GPT 6.1 Sol", "gpt-6-astra": "GPT 6 Astra", "gpt-6.2-sol": "GPT 6.2 Sol", "gpt-6.2-astra": "GPT 6.2 Astra" });
+  const MODEL_NAMES = Object.freeze({ "gpt-6.1-sol": "6.1 Sol", "gpt-6-astra": "6 Astra", "gpt-6.2-sol": "6.2 Sol", "gpt-6.2-astra": "6.2 Astra" });
   const localeTag = () => window.KlyI18n?.localeTag?.() || "tr-TR";
   const translate = (value) => typeof window === "object" ? (window.KlyI18n?.translate?.(value) ?? value) : value;
   const PROMPT_STARTERS = Object.freeze({

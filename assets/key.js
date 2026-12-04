@@ -22,7 +22,7 @@
   const requestControllers = new Set();
   const AUTO_REFRESH_MS = 60000;
   const USER_CACHE_MS = 30000;
-  const MODEL_NAMES = Object.freeze({ "gpt-6.1-sol": "GPT 6.1 Sol", "gpt-6-astra": "GPT 6 Astra", "gpt-6.2-sol": "GPT 6.2 Sol", "gpt-6.2-astra": "GPT 6.2 Astra" });
+  const MODEL_NAMES = Object.freeze({ "gpt-6.1-sol": "6.1 Sol", "gpt-6-astra": "6 Astra", "gpt-6.2-sol": "6.2 Sol", "gpt-6.2-astra": "6.2 Astra" });
   // Keep this guide deliberately conservative: these are the routes exposed by
   // this console. Image generation is a separate GPT Image 2 tool, and image
   // editing is not enabled because the configured provider rejected that route.
