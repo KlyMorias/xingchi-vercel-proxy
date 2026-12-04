@@ -56,28 +56,37 @@ test("admission budget includes UTF8 input and the full requested output ceiling
   }
 });
 
-test("missing and inconsistent terminal usage never becomes success or a quota-storage error across APIs", async () => {
+test("unavailable usage preserves completed Responses and remains strict when adapters require valid counts", async () => {
   for (const path of ["v1/responses", "v1/chat/completions", "v1/messages"]) {
     for (const stream of [false, true]) {
       for (const sse of [false, true]) {
         for (const usage of [undefined, { input_tokens: 17, output_tokens: 11, total_tokens: 999 },
           { input_tokens: 17, output_tokens: 11, input_tokens_details: { cached_tokens: 18 } }]) {
           let unknown = 0;
+          let outcome;
           const dispatch = createHandler({ isConfigured: () => true,
             reserve: async () => ({ ok: true, reservation: { id: "test" } }),
             settle: async () => assert.fail("Invalid provider usage cannot be charged"),
             release: async () => assert.fail("Unreported usage cannot be described as confirmed zero consumption"),
-            markUnknown: async () => { unknown++; } });
+            markUnknown: async (_ticket, details) => { unknown++; outcome = details.activity; } });
           const response = terminal({ usage });
           global.fetch = async () => new Response(sse ? `data: ${JSON.stringify({ type: "response.completed", response })}\n\n`
             : JSON.stringify(response), { headers: { "content-type": sse ? "text/event-stream" : "application/json" } });
           const res = sink();
           await dispatch(request(path, stream), res);
-          assert.equal(res.statusCode, 502);
-          assert.equal(res.headers["x-klyapi-error-source"], "upstream_usage");
-          assert.match(res.body, /invalid_token_usage/);
-          assert.doesNotMatch(res.body, /quota_storage|response.completed|message_stop|finish_reason/);
+          const canPresent = path === "v1/responses" || (path === "v1/chat/completions" && usage === undefined);
+          assert.equal(res.statusCode, canPresent ? 200 : 502);
+          if (canPresent) {
+            assert.equal(res.headers["x-klyapi-error-source"], undefined);
+            assert.match(res.body, path === "v1/responses" ? /"status":"completed"/ : /"finish_reason":"stop"/);
+          } else {
+            assert.equal(res.headers["x-klyapi-error-source"], "upstream_usage");
+            assert.match(res.body, /invalid_token_usage/);
+            assert.doesNotMatch(res.body, /quota_storage|response.completed|message_stop|finish_reason/);
+          }
           assert.equal(unknown, 1);
+          assert.equal(outcome.status, canPresent ? "success" : "error");
+          assert.equal(outcome.usage_status, "unavailable");
         }
       }
     }

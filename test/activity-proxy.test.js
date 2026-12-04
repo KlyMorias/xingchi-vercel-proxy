@@ -108,3 +108,58 @@ test('terminal status mismatches and inconsistent streamed prefixes retain actua
     assert.equal(row.error_code,'invalid_upstream_response');
   }
 });
+
+test('completed Responses survive unavailable usage while real accounting stays explicitly partial', async () => {
+  for (const stream of [false, true]) for (const sse of [false, true]) {
+    for (const usage of [undefined, { input_tokens: 17, output_tokens: 11, total_tokens: 999 },
+      { input_tokens: '17', output_tokens: 11, total_tokens: 28 },
+      { input_tokens: 17, output_tokens: -1, total_tokens: 16 }]) {
+      const f = fixture(), created = await f.store.createKey('user-a', 'Codex'), before = f.writes();
+      const terminal = { ...provider(), usage };
+      global.fetch = async () => new Response(sse
+        ? `data: ${JSON.stringify({ type: 'response.completed', response: terminal })}\n\n`
+        : JSON.stringify(terminal), { headers: { 'content-type': sse ? 'text/event-stream' : 'application/json' } });
+      const response = sink();
+      await createHandler(f.store)(request(created.api_key, stream), response);
+      assert.equal(response.statusCode, 200);
+      const body = response.chunks.join('');
+      if (stream) assert.match(body, /event: response.completed/);
+      else assert.equal(JSON.parse(body).status, 'completed');
+      assert.doesNotMatch(body, /"usage":/, 'invalid optional usage cannot break client terminal decoding');
+      assert.match(body, /PRIVATE response not logged/);
+      const row = queryHistory(f.state, 'user-a').items[0];
+      assert.equal(row.status, 'success');
+      assert.equal(row.http_status, 200);
+      assert.equal(row.usage_status, 'unavailable');
+      assert.equal(row.total_tokens, null);
+      assert.equal(row.response_id, 'resp_integration');
+      assert.equal(f.state.usage['user-a'].unknown_requests_today, 1);
+      assert.equal(f.state.usage['user-a'].input_tokens_today, 0);
+      assert.equal(f.state.usage['user-a'].output_tokens_today, 0);
+      assert.equal((await f.store.getAccountInfo('user-a')).usage.reserved_tokens_today, 0);
+      assert.equal(f.writes() - before, 2, 'reserve and record unknown once before delivering completion');
+      assert.equal(JSON.stringify(f.state.activity).includes('PRIVATE'), false);
+      assert.equal(JSON.stringify(queryHistory(f.state, 'user-a')).includes(created.api_key), false);
+    }
+  }
+});
+
+test('unavailable usage cannot turn a failed or malformed provider terminal into success', async () => {
+  for (const scenario of ['failed', 'mismatched_status', 'missing_output']) {
+    const f = fixture(), created = await f.store.createKey('user-a', 'Codex');
+    const terminal = { ...provider(scenario === 'failed' ? 'failed' : 'completed'), usage: undefined };
+    if (scenario === 'mismatched_status') terminal.status = 'incomplete';
+    if (scenario === 'missing_output') delete terminal.output;
+    global.fetch = async () => new Response(`data: ${JSON.stringify({ type: scenario === 'failed' ? 'response.failed' : 'response.completed', response: terminal })}\n\n`,
+      { headers: { 'content-type': 'text/event-stream' } });
+    const response = sink();
+    await createHandler(f.store)(request(created.api_key, true), response);
+    assert.equal(response.statusCode, 502);
+    assert.doesNotMatch(response.chunks.join(''), /event: response.completed/);
+    const row = queryHistory(f.state, 'user-a').items[0];
+    assert.equal(row.status, 'error');
+    assert.equal(row.usage_status, 'unavailable');
+    assert.equal(row.total_tokens, null);
+    assert.equal(f.state.usage['user-a'].unknown_requests_today, 1);
+  }
+});

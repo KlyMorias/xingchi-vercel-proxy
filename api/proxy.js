@@ -1,7 +1,7 @@
 const keyStore = require("../lib/key-store");
 const { chatRequestToResponses, chatCompletionFromResponse, createChatStream } = require("../lib/openai-compat");
 const { messagesRequestToResponses, messageFromResponse, createMessagesStream } = require("../lib/anthropic-compat");
-const { collectResponse, streamResponse } = require("../lib/responses-transport");
+const { collectResponse, streamResponse, formatForStreamFailure } = require("../lib/responses-transport");
 const { startKeepalive } = require("../lib/client-keepalive");
 const { DEFAULT_MODEL, resolveModel, modelConfiguredByRole } = require("../lib/models");
 const { codexCatalog } = require("../lib/codex-catalog");
@@ -293,9 +293,6 @@ return async function handler(req, res) {
     terminalReceived = true;
     if (!reservation || quotaSettled) return;
     const previousPhase = phase;
-    phase = "usage";
-    const usage = actualTokens(response);
-    phase = "settlement";
     const failed = presentationError || response.status === 'failed' || response.error || !Array.isArray(response.output)
       || (providerHttpStatus !== null && providerHttpStatus >= 400);
     const cancelled = response.status === 'cancelled';
@@ -303,6 +300,28 @@ return async function handler(req, res) {
       usage_status: 'verified', http_status: res.headersSent ? res.statusCode : failed || cancelled ? (providerHttpStatus >= 400 ? providerHttpStatus : 502) : 200,
       error_code: cancelled ? 'upstream_cancelled' : failed ? (providerHttpStatus >= 400 ? 'upstream_http_error'
         : presentationError && presentationError.code !== 'upstream_generation_failed' ? 'invalid_upstream_response' : 'upstream_generation_failed') : null }) };
+    phase = "usage";
+    let usage;
+    try { usage = actualTokens(response); }
+    catch (error) {
+      if (error.code !== "invalid_token_usage") throw error;
+      diagnostics("usage", { reason: "invalid_token_usage", ...(error.usage_reason ? { usage_reason: error.usage_reason } : {}) });
+      phase = "settlement";
+      // A real terminal is independent of its accounting metadata. Persist
+      // unavailable usage without inventing a charge, then let transport
+      // validation deliver a valid response or report a real generation error.
+      const unknownDetails = { ...details, activity: { ...details.activity,
+        usage_status: 'unavailable', response_id: response.id } };
+      try { await store.markUnknown(reservation, unknownDetails); }
+      catch { await store.markUnknown(reservation, unknownDetails); }
+      quotaSettled = true;
+      // Optional usage must not make an otherwise valid Responses terminal
+      // undecodable by clients. Adapters retain their own strict validation.
+      if (format === "responses") delete response.usage;
+      phase = previousPhase;
+      return;
+    }
+    phase = "settlement";
     try {
       await store.settle(reservation, usage, details);
     } catch {
@@ -363,7 +382,7 @@ return async function handler(req, res) {
       } else {
         const failure = { error: { type: "upstream_error", code: "upstream_http_error", message: "Provider returned an error. Retry later.", upstream_status: upstream.status } };
         if (!clientStream) res.end(JSON.stringify(failure));
-        else res.end(format === "messages" ? `event: error\ndata: ${JSON.stringify({ type: "error", ...failure })}\n\n` : `data: ${JSON.stringify(failure)}\n\n`);
+        else res.end(formatForStreamFailure(failure, format));
         await upstreamError.body?.cancel().catch(() => {});
       }
     } else if (clientStream) {
@@ -408,7 +427,7 @@ return async function handler(req, res) {
       const failure = { error: { type: "api_error",
         message: invalidUsage ? "Provider did not return valid token usage" : phase === "settlement" ? "Token accounting is temporarily unavailable" : "Upstream generation failed",
         code: invalidUsage ? "invalid_token_usage" : phase === "settlement" ? "token_accounting_unavailable" : "upstream_generation_failed" } };
-      res.end(!clientStream ? JSON.stringify(failure) : format === "messages" ? `event: error\ndata: ${JSON.stringify({ type: "error", ...failure })}\n\n` : `data: ${JSON.stringify(failure)}\n\n`);
+      res.end(!clientStream ? JSON.stringify(failure) : formatForStreamFailure(failure, format));
     }
   } finally {
     keepalive?.stop();
