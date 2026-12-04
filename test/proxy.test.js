@@ -580,6 +580,7 @@ test("forwards Responses events before the upstream generation finishes", async 
   const delta = { type: "response.output_text.delta", item_id: "msg_test", output_index: 0,
     content_index: 0, delta: "OK" };
   const completed = { type: "response.completed", response: responseFixture() };
+  const parseChunk = chunk => JSON.parse(chunk.toString("utf8").split("\ndata: ")[1]);
   const firstChunk = eventFrame(created);
   const lastChunk = Buffer.concat([eventFrame(delta), eventFrame(completed)]);
   let streamController;
@@ -616,7 +617,7 @@ test("forwards Responses events before the upstream generation finishes", async 
         writeTimeout = setTimeout(() => reject(new Error("First stream chunk was buffered")), 1500);
       }),
     ]);
-    assert.deepEqual(res.writtenChunks, [firstChunk]);
+    assert.deepEqual(res.writtenChunks.map(parseChunk), [created]);
     assert.equal(res.ended, undefined);
     streamController.enqueue(lastChunk);
     streamController.close();
@@ -625,8 +626,7 @@ test("forwards Responses events before the upstream generation finishes", async 
 
     assert.equal(res.statusCode, 200);
     assert.match(res.headers["content-type"], /^text\/event-stream/);
-    assert.deepEqual(res.writtenChunks, [firstChunk, eventFrame(delta), eventFrame(completed)]);
-    assert.equal(res.body, Buffer.concat([firstChunk, lastChunk]).toString("utf8"));
+    assert.deepEqual(res.writtenChunks.map(parseChunk), [created, delta, completed]);
     assert.equal(res.ended, true);
   } finally {
     clearTimeout(writeTimeout);
@@ -635,7 +635,7 @@ test("forwards Responses events before the upstream generation finishes", async 
   }
 });
 
-test("preserves the upstream JSON error status, body and retry header", async () => {
+test("returns a public rate-limit error and numeric retry header", async () => {
   process.env.PROXY_ACCESS_TOKEN = "kly_" + "p".repeat(43);
   process.env.XINGCHI_API_KEY = "upstream-secret";
   const upstreamError = '{"error":{"type":"rate_limit_error","message":"Quota exceeded"}}';
@@ -651,8 +651,9 @@ test("preserves the upstream JSON error status, body and retry header", async ()
   } }), res);
 
   assert.equal(res.statusCode, 429);
-  assert.equal(res.body, upstreamError);
-  assert.equal(res.headers["content-type"], "application/json");
+  assert.equal(JSON.parse(res.body).error.code, "rate_limit_exceeded");
+  assert.doesNotMatch(res.body, /Quota exceeded/);
+  assert.equal(res.headers["content-type"], "application/json; charset=utf-8");
   assert.equal(res.headers["retry-after"], "7");
 });
 
@@ -867,7 +868,7 @@ test("a slow nonstream provider sends valid JSON keepalive before returning the 
   assert.equal(JSON.parse(res.body).output[0].content[0].text, "delayed OK");
 });
 
-test("accounting storage failure never hides the original upstream HTTP error", async () => {
+test("accounting storage failure preserves the upstream HTTP status and public error", async () => {
   process.env.XINGCHI_API_KEY = "upstream-secret";
   const originalError = '{"error":{"code":"overloaded","message":"Retry later"}}';
   for (const status of [403, 503]) {
@@ -882,6 +883,7 @@ test("accounting storage failure never hides the original upstream HTTP error", 
   } }), res);
   assert.equal(res.statusCode, status);
   assert.equal(res.headers["x-klyapi-error-source"], "upstream");
-  assert.equal(res.body, originalError);
+  assert.equal(JSON.parse(res.body).error.code, "upstream_http_error");
+  assert.doesNotMatch(res.body, /overloaded|Retry later/);
   }
 });

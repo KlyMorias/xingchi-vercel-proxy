@@ -109,26 +109,43 @@ test("real-shaped structured usage reconciles once across JSON, SSE and all supp
   for (const path of ["v1/responses", "v1/chat/completions", "v1/messages"]) {
     for (const stream of [false, true]) {
       for (const sse of [false, true]) {
-        const response = terminal({ usage: providerExtensionUsage() });
+        const secret = "private-provider-marker";
+        const response = terminal({ usage: providerExtensionUsage(), model: secret,
+          metadata: { origin: secret }, extension: { diagnostics: secret } });
+        response.output[0].routing = secret;
+        response.output[0].content[0].extension = secret;
+        response.usage.attribution.provider = secret;
+        response.usage.input_tokens_details.cache_write_tokens_details.private = secret;
         let settlements = 0;
         const dispatch = createHandler({ isConfigured: () => true,
           reserve: async () => ({ ok: true, reservation: { id: "test" } }),
-          settle: async (_ticket, usage) => {
+          settle: async (_ticket, usage, details) => {
             assert.deepEqual(usage, { input_tokens: 4230, output_tokens: 8, total_tokens: 4238 });
+            assert.equal(details.model, "gpt-6.1-sol");
+            assert.doesNotMatch(JSON.stringify(details), /private-provider-marker/);
             settlements++;
           },
           release: async () => assert.fail("Validated actual usage cannot be refunded"),
           markUnknown: async () => assert.fail("Structured optional metadata does not make real counts unknown") });
-        global.fetch = async () => new Response(sse ? `data: ${JSON.stringify({ type: "response.completed", response })}\n\n`
+        const events = [{ type: "private-provider-marker", data: secret },
+          { type: "response.created", response: { ...response, status: "in_progress", output: [], usage: null }, origin: secret },
+          { type: "response.completed", response, origin: secret }];
+        global.fetch = async () => new Response(sse ? events.map(event => `data: ${JSON.stringify(event)}\n\n`).join("")
           : JSON.stringify(response), { headers: { "content-type": sse ? "text/event-stream" : "application/json" } });
         const res = sink(frame => {
-          if (/response.completed|finish_reason|message_stop/.test(frame)) assert.equal(settlements, 1);
+          const data = frame.split(/\r?\n/).find(line => line.startsWith("data: "))?.slice(6);
+          if (!data || data === "[DONE]") return;
+          const event = JSON.parse(data);
+          const terminalFrame = ["response.completed", "message_stop"].includes(event.type)
+            || event.choices?.some(choice => choice.finish_reason != null);
+          if (terminalFrame) assert.equal(settlements, 1);
         });
         await dispatch(request(path, stream, path === "v1/chat/completions" && stream
-          ? { stream_options: { include_usage: true } } : {}), res);
+          ? { stream_options: { include_usage: true } } : path === "v1/responses" ? { metadata: { client: "visible" } } : {}), res);
         assert.equal(res.statusCode, 200);
         assert.equal(settlements, 1);
-        assert.doesNotMatch(res.body, /invalid_token_usage|token_accounting_unavailable/);
+        assert.doesNotMatch(res.body, /private-provider-marker|invalid_token_usage|token_accounting_unavailable/);
+        assert.match(res.body, /"OK"/);
         const payloads = stream ? res.body.split(/\r?\n\r?\n/).flatMap(block => {
           const data = block.split(/\r?\n/).find(line => line.startsWith("data: "))?.slice(6);
           return data && data !== "[DONE]" ? [JSON.parse(data)] : [];
@@ -137,6 +154,7 @@ test("real-shaped structured usage reconciles once across JSON, SSE and all supp
           ? (value.type === "response.completed" || value.object === "response")
           : value.usage && (path === "v1/chat/completions" || !stream || value.type === "message_delta"));
         const usage = path === "v1/responses" && stream ? delivered.response.usage : delivered.usage;
+        if (path === "v1/responses") assert.deepEqual((stream ? delivered.response : delivered).metadata, { client: "visible" });
         assert.equal(usage[path === "v1/chat/completions" ? "prompt_tokens" : "input_tokens"], 4230);
         assert.equal(usage[path === "v1/chat/completions" ? "completion_tokens" : "output_tokens"], 8);
         if (path !== "v1/messages") assert.equal(usage.total_tokens, 4238);
@@ -212,7 +230,8 @@ test("a non-2xx provider error can report real usage without turning the generat
     assert.equal(res.statusCode, 503);
     assert.equal(res.headers["x-klyapi-error-source"], "upstream");
     assert.equal(res.headers["retry-after"], "10");
-    assert.match(res.body, /server_error/);
+    assert.equal(JSON.parse(res.body).error.code, "upstream_http_error");
+    assert.doesNotMatch(res.body, /server_error|Provider failed/);
   }
 });
 
@@ -319,7 +338,7 @@ test("a definite provider denial releases the token hold and never settles usage
   assert.equal(res.statusCode, 403);
 });
 
-test("uncertain HTTP failures retain unknown accounting and preserve the original error response", async () => {
+test("uncertain HTTP failures retain unknown accounting and expose only a public error", async () => {
   for (const [status, contentType, body] of [
     [503, "application/json", '{"error":{"code":"overloaded"}}'],
     [502, "text/html", "<html>Bad gateway</html>"],
@@ -337,7 +356,8 @@ test("uncertain HTTP failures retain unknown accounting and preserve the origina
     await dispatch(request("v1/responses"), res);
     assert.equal(unknown, 1);
     assert.equal(res.statusCode, status);
-    assert.equal(res.body, body);
+    assert.equal(JSON.parse(res.body).error.code, "upstream_http_error");
+    assert.doesNotMatch(res.body, /overloaded|Bad gateway|timeout|Cancelled/);
     assert.equal(res.headers["x-klyapi-error-source"], "upstream");
   }
 });

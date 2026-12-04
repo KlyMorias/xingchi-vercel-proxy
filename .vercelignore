@@ -7,5 +7,7 @@ Dockerfile
 .dockerignore
 render.yaml
 docs/
-scripts/
+scripts/*
+!scripts/build-public.cjs
+dist/
 work/

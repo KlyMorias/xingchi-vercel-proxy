@@ -150,12 +150,15 @@ function assertAccounting(observed, success, uncertain = false) {
   assert.equal(observed.refunds.length, success || uncertain ? 0 : 1);
 }
 
-function assertClientSuccess(format, stream, res) {
+function assertClientSuccess(format, stream, res, clientPayload) {
   assert.equal(res.statusCode, 200, res.body);
   assert.equal(res.writableEnded, true);
   if (!stream) {
     const result = JSON.parse(res.body);
-    if (format === "responses") assert.deepEqual(result, terminal());
+    if (format === "responses") {
+      const { instructions, metadata, tools } = clientPayload;
+      assert.deepEqual(result, { ...terminal(), instructions, metadata, tools });
+    }
     else if (format === "chat") {
       assert.equal(result.object, "chat.completion");
       assert.equal(result.choices[0].message.content, "History accepted.");
@@ -198,7 +201,7 @@ for (const format of FORMATS) {
       const expected = canonicalPayload(format, payload);
       assert.equal(countActions(expected.input), 89);
       const observed = await dispatch(format, payload);
-      assertClientSuccess(format, stream, observed.res);
+      assertClientSuccess(format, stream, observed.res, payload);
       assertAccounting(observed, true);
       assert.deepEqual(observed.upstreamRequests[0].payload, expected);
       assert.equal(observed.res.headers["x-klyapi-history"], undefined);
@@ -210,7 +213,7 @@ for (const format of FORMATS) {
       const expected = canonicalPayload(format, payload);
       assert.ok(countActions(expected.input) > 100);
       const observed = await dispatch(format, payload);
-      assertClientSuccess(format, stream, observed.res);
+      assertClientSuccess(format, stream, observed.res, payload);
       assertAccounting(observed, true);
       const forwarded = observed.upstreamRequests[0].payload;
       const archives = forwarded.input.filter(isArchive);
@@ -243,7 +246,7 @@ for (const format of FORMATS) {
     const payload = payloadFor(format, 55, false, { oldImage: true });
     const expected = canonicalPayload(format, payload);
     const observed = await dispatch(format, payload);
-    assertClientSuccess(format, false, observed.res);
+    assertClientSuccess(format, false, observed.res, payload);
     assertAccounting(observed, true);
     const forwarded = observed.upstreamRequests[0].payload;
     const archives = forwarded.input.filter(isArchive);
@@ -267,7 +270,7 @@ for (const format of FORMATS) {
       assert.equal(observed.res.statusCode, 400);
       assert.equal(observed.res.headers["x-klyapi-error-source"], "upstream");
       assert.equal(observed.res.headers["x-klyapi-history"], undefined);
-      assert.equal(observed.res.headers["x-request-id"], "req_turn_limit");
+      assert.equal(observed.res.headers["x-request-id"], undefined);
       const result = JSON.parse(observed.res.body);
       assert.equal(result.error.type, "invalid_request_error");
       assert.equal(result.error.code, "context_length_exceeded");
@@ -287,7 +290,7 @@ test("Responses keeps old image and file messages native and in order while comp
   const original = structuredClone(payload);
   const expected = canonicalPayload("responses", payload);
   const observed = await dispatch("responses", payload);
-  assertClientSuccess("responses", false, observed.res);
+  assertClientSuccess("responses", false, observed.res, payload);
   assertAccounting(observed, true);
   const forwarded = observed.upstreamRequests[0].payload;
   const multimodal = (item) => item.content?.some((part) => ["input_image", "input_file"].includes(part.type));
@@ -308,7 +311,7 @@ test("an unknown old Responses content block preserves the complete native histo
   payload.input[1].content.push({ type: "unknown_history_content", value: "preserve this exact opaque record" });
   const expected = canonicalPayload("responses", payload);
   const observed = await dispatch("responses", payload);
-  assertClientSuccess("responses", false, observed.res);
+  assertClientSuccess("responses", false, observed.res, payload);
   assertAccounting(observed, true);
   assert.deepEqual(observed.upstreamRequests[0].payload, expected);
   assert.equal(observed.res.headers["x-klyapi-history"], undefined);
@@ -326,17 +329,17 @@ test("a turn limit remaining after a successful fold is returned once and refund
   assert.equal(JSON.parse(observed.res.body).error.code, "context_length_exceeded");
 });
 
-test("turn-limit fallback only matches the exact structured code on HTTP 400; unrelated failures pass through", async () => {
+test("only exact structured context codes on HTTP 400 receive context guidance", async () => {
   const cases = [
     { status: 400, body: '{"error":{"code":"invalid_request_error","message":"session_turn_limit_exceeded appears only in prose"}}' },
     { status: 400, body: '{"error":{"code":"SESSION_TURN_LIMIT_EXCEEDED","message":"Do not case-fold codes"}}' },
     { status: 400, body: '{"error":{"code":"session_turn_limit_exceeded_extra","message":"Different code"}}' },
     { status: 400, body: '{"code":"session_turn_limit_exceeded","message":"Different response envelope"}' },
-    { status: 400, body: '{"error":{"code":"context_length_exceeded","message":"Existing context error stays intact","param":"messages"}}' },
+    { status: 400, code: "context_length_exceeded", body: '{"error":{"code":"context_length_exceeded","message":"Private provider diagnostic","param":"messages"}}' },
     { status: 400, body: "session_turn_limit_exceeded", contentType: "text/plain" },
     { status: 400, body: '{"error":{"code":"session_turn_limit_exceeded"}', contentType: "application/json" },
-    { status: 429, body: '{"error":{"code":"session_turn_limit_exceeded","message":"Different HTTP status"}}' },
-    { status: 500, body: '{"error":{"code":"session_turn_limit_exceeded","message":"Provider failure"}}' },
+    { status: 429, code: "rate_limit_exceeded", body: '{"error":{"code":"session_turn_limit_exceeded","message":"Different HTTP status"}}' },
+    { status: 500, code: "upstream_http_error", body: '{"error":{"code":"session_turn_limit_exceeded","message":"Provider failure"}}' },
   ];
   for (const scenario of cases) {
     const payload = payloadFor("responses", 1);
@@ -344,10 +347,11 @@ test("turn-limit fallback only matches the exact structured code on HTTP 400; un
       headers: { "content-type": scenario.contentType || "application/json", "retry-after": "7", "x-request-id": "req_unrelated" } }));
     assertAccounting(observed, false, scenario.status >= 500);
     assert.equal(observed.res.statusCode, scenario.status);
-    assert.equal(observed.res.body, scenario.body);
+    assert.equal(JSON.parse(observed.res.body).error.code, scenario.code || "invalid_request");
+    assert.doesNotMatch(observed.res.body, /session_turn_limit_exceeded|Private provider diagnostic/i);
     assert.equal(observed.res.headers["retry-after"], "7");
-    assert.equal(observed.res.headers["x-request-id"], "req_unrelated");
-    assert.equal(observed.res.headers["content-type"], scenario.contentType || "application/json");
+    assert.equal(observed.res.headers["x-request-id"], undefined);
+    assert.equal(observed.res.headers["content-type"], "application/json; charset=utf-8");
     assert.equal(observed.res.headers["x-klyapi-error-source"], "upstream");
     assert.equal(observed.res.headers["x-klyapi-history"], undefined);
   }

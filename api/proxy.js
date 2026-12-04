@@ -2,16 +2,20 @@ const keyStore = require("../lib/key-store");
 const { chatRequestToResponses, chatCompletionFromResponse, createChatStream } = require("../lib/openai-compat");
 const { messagesRequestToResponses, messageFromResponse, createMessagesStream } = require("../lib/anthropic-compat");
 const { collectResponse, streamResponse } = require("../lib/responses-transport");
+const { publicResponse, createResponsesStream } = require("../lib/public-responses");
 const { startKeepalive } = require("../lib/client-keepalive");
 const { DEFAULT_MODEL, resolveModel, modelConfiguredByRole } = require("../lib/models");
+const { codexCatalog } = require("../lib/codex-catalog");
 const { readJsonBody } = require("../lib/request-body");
 const { estimatedTokens, actualTokens } = require("../lib/token-usage");
 const { prepareConversationHistory } = require("../lib/conversation-history");
+const { normalizeInputImages } = require("../lib/input-images");
 const { normalizeProviderError } = require("../lib/provider-errors");
 
 const UPSTREAM_ORIGIN = "https://api.xingchiapi.com";
 const ALLOWED_ROUTES = new Set([
   "GET v1/models",
+  "GET v1/codex/models",
   "POST v1/messages",
   "POST v1/chat/completions",
   "POST v1/responses",
@@ -96,34 +100,6 @@ function upstreamHeaders(req, apiKey, authMode) {
   return headers;
 }
 
-async function writeUpstreamResponse(upstream, res) {
-  res.statusCode = upstream.status;
-  for (const name of ["content-type", "cache-control", "retry-after", "x-request-id"]) {
-    const value = upstream.headers.get(name);
-    if (value) res.setHeader(name, value);
-  }
-  res.setHeader("cache-control", "no-store");
-
-  if (!upstream.body) {
-    res.end();
-    return;
-  }
-
-  const reader = upstream.body.getReader();
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!res.write(value)) {
-        await new Promise((resolve) => res.once("drain", resolve));
-      }
-    }
-    res.end();
-  } finally {
-    reader.releaseLock();
-  }
-}
-
 function createHandler(store = keyStore, { keepaliveIntervalMs = 8000, bodyLimits } = {}) {
 return async function handler(req, res) {
   const requestStartedAt = new Date().toISOString();
@@ -138,7 +114,8 @@ return async function handler(req, res) {
   res.setHeader("access-control-allow-origin", "*");
   res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
   res.setHeader("access-control-allow-headers", "authorization, content-type, content-encoding, x-api-key, x-proxy-key, anthropic-version, anthropic-beta, openai-beta, anthropic-dangerous-direct-browser-access");
-  res.setHeader("access-control-expose-headers", "retry-after, x-request-id, x-klyapi-error-source, x-klyapi-history, server-timing");
+  res.setHeader("access-control-expose-headers", "retry-after, x-klyapi-error-source, x-klyapi-history, x-klyapi-images, server-timing");
+  res.setHeader("x-content-type-options", "nosniff");
   if (req.method === "OPTIONS") {
     res.statusCode = 204;
     res.setHeader("allow", "GET, POST, OPTIONS");
@@ -224,6 +201,13 @@ return async function handler(req, res) {
       const history = prepareConversationHistory(upstreamPayload);
       upstreamPayload = history.payload;
       if (history.folded) res.setHeader("x-klyapi-history", "folded");
+      // Omniai limits each inline image to 1 MiB. Apply the same conversion
+      // after format/history handling for every role and supported endpoint.
+      if (selectedModel.origin === "https://sub.omniai.cc") {
+        const images = await normalizeInputImages(upstreamPayload);
+        upstreamPayload = images.payload;
+        if (images.normalizedImages) res.setHeader("x-klyapi-images", String(images.normalizedImages));
+      }
       body = JSON.stringify({ ...upstreamPayload, instructions: upstreamPayload.instructions || "You are a helpful assistant.", stream: true, store: false });
       tokenBudget = estimatedTokens(body, upstreamPayload.max_output_tokens);
     } catch (error) {
@@ -279,7 +263,7 @@ return async function handler(req, res) {
     res.statusCode = 200;
     res.setHeader("content-type", "application/json; charset=utf-8");
     res.setHeader("cache-control", "no-store");
-    res.end(JSON.stringify(catalog));
+    res.end(JSON.stringify(path === "v1/codex/models" ? codexCatalog(catalog) : catalog));
     return;
   }
 
@@ -297,7 +281,7 @@ return async function handler(req, res) {
     const failed = presentationError || response.status === 'failed' || response.error || !Array.isArray(response.output)
       || (providerHttpStatus !== null && providerHttpStatus >= 400);
     const cancelled = response.status === 'cancelled';
-    const details = { response_id: response.id, model: response.model, ...activityDetails(cancelled ? 'cancelled' : failed ? 'error' : 'success', {
+    const details = { response_id: response.id, model: selectedModel.id, ...activityDetails(cancelled ? 'cancelled' : failed ? 'error' : 'success', {
       usage_status: 'verified', http_status: res.headersSent ? res.statusCode : failed || cancelled ? (providerHttpStatus >= 400 ? providerHttpStatus : 502) : 200,
       error_code: cancelled ? 'upstream_cancelled' : failed ? (providerHttpStatus >= 400 ? 'upstream_http_error'
         : presentationError && presentationError.code !== 'upstream_generation_failed' ? 'invalid_upstream_response' : 'upstream_generation_failed') : null }) };
@@ -351,30 +335,30 @@ return async function handler(req, res) {
       // Definite admission/authentication denials can release the estimate.
       // A server failure or timeout is not proof of zero provider consumption.
       const definiteRejection = [400, 401, 403, 404, 413, 422, 429].includes(upstream.status);
-      const failureDetails = { status: 'error', http_status: res.headersSent ? res.statusCode : upstream.status, error_code: 'upstream_http_error' };
+      const failureDetails = { status: 'error', http_status: res.headersSent ? res.statusCode : upstreamError.status, error_code: 'upstream_http_error' };
       try { if (definiteRejection) await refund(failureDetails); else await recordUnknown(failureDetails); }
       catch { diagnostics(definiteRejection ? "refund" : "accounting_unknown", { reason: "storage_unavailable" }); }
       keepalive?.stop();
       if (!res.headersSent) {
         res.setHeader("x-klyapi-error-source", "upstream");
-        await writeUpstreamResponse(upstreamError, res);
+        if (upstreamError.retryAfter) res.setHeader("retry-after", upstreamError.retryAfter);
+        sendJson(res, upstreamError.status, upstreamError.error);
       } else {
-        const failure = { error: { type: "upstream_error", code: "upstream_http_error", message: "Provider returned an error. Retry later.", upstream_status: upstream.status } };
+        const failure = { error: upstreamError.error };
         if (!clientStream) res.end(JSON.stringify(failure));
         else res.end(format === "messages" ? `event: error\ndata: ${JSON.stringify({ type: "error", ...failure })}\n\n` : `data: ${JSON.stringify(failure)}\n\n`);
-        await upstreamError.body?.cancel().catch(() => {});
       }
     } else if (clientStream) {
       phase = "stream";
       const adapter = format === "chat" ? createChatStream(selectedModel.id, { includeUsage: clientPayload.stream_options?.include_usage === true })
-        : format === "messages" ? createMessagesStream(selectedModel.id) : null;
+        : format === "messages" ? createMessagesStream(selectedModel.id) : createResponsesStream(clientPayload);
       await streamResponse(upstream, res, format, adapter, { onTerminal: settle });
     } else {
       phase = "collect";
       let result;
       await collectResponse(upstream, { onTerminal: settle, validateTerminal(response) {
         result = format === "chat" ? chatCompletionFromResponse(response, selectedModel.id)
-          : format === "messages" ? messageFromResponse(response, selectedModel.id) : response;
+          : format === "messages" ? messageFromResponse(response, selectedModel.id) : publicResponse(response, clientPayload);
       } });
       keepalive?.stop();
       if (!res.headersSent) {

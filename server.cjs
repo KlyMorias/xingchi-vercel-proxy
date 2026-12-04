@@ -13,7 +13,7 @@ const GATEWAY_BODY_LIMITS = Object.freeze({ maxWireBytes: 50 * 1024 * 1024, maxD
   maxDepth: 128, maxStructureTokens: 100_000, afterRead: compactLargeRequest });
 const aliases = new Map();
 for (const prefix of ["/v1", "/api", "/api/v1"]) {
-  for (const [suffix, method] of [["models", "GET"], ["responses", "POST"],
+  for (const [suffix, method] of [["models", "GET"], ["codex/models", "GET"], ["responses", "POST"],
     ["chat/completions", "POST"], ["messages", "POST"]]) {
     aliases.set(`${prefix}/${suffix}`, { path: `v1/${suffix}`, method });
   }
