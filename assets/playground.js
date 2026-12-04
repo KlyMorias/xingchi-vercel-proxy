@@ -465,7 +465,7 @@
       const selected = models.find((model) => model.id === ui.model.value);
       const warning = selected?.availability === "balance_required";
       ui["model-note"].textContent = !models.length ? translate("Şu anda kullanılabilir metin modeli yok.")
-        : warning ? selected.note || translate("Son testte sağlayıcı bu model grubu için yetersiz bakiye bildirdi.")
+        : warning ? translate(selected.note || "Son testte sağlayıcı bu model grubu için yetersiz bakiye bildirdi.")
           : translate("Gönderdiğin her test, hesabının kullanım kotasından düşer.");
       ui["model-note"].classList.toggle("warning", Boolean(warning));
     }

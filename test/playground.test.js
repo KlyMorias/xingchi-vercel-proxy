@@ -5,6 +5,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const { validateInput, validateImageInput, parseImageResponse, safeMessage, createSseParser, createResponseAccumulator, consumeResponse } = require("../assets/playground");
 const playgroundSource = fs.readFileSync(path.join(__dirname, "../assets/playground.js"), "utf8");
+const i18nSource = fs.readFileSync(path.join(__dirname, "../assets/i18n.js"), "utf8");
 
 const key = "kly_" + "a".repeat(42) + "_";
 const valid = { key, model: "gpt-6.1-sol", prompt: "Merhaba", maxOutputTokens: 512 };
@@ -30,7 +31,7 @@ async function promptly(promise) {
   })]); } finally { clearTimeout(timer); }
 }
 
-function playgroundFixture(fetchResponse = async () => { throw new Error("Unexpected generation"); }) {
+function playgroundFixture(fetchResponse = async () => { throw new Error("Unexpected generation"); }, { locale } = {}) {
   let document;
   class Element {
     constructor(tagName = "DIV") {
@@ -56,6 +57,7 @@ function playgroundFixture(fetchResponse = async () => { throw new Error("Unexpe
       return Promise.all([...(this.listeners.get(type) || [])].map((listener) => listener({ preventDefault() {}, target: this })));
     }
     setAttribute(name, value) { this.attributes.set(name, value); }
+    get options() { return this.children.filter((child) => child.tagName === "OPTION"); }
     replaceChildren() { this.children = []; }
     append(child) { this.children.push(child); }
     focus() { document.activeElement = this; }
@@ -74,6 +76,17 @@ function playgroundFixture(fetchResponse = async () => { throw new Error("Unexpe
   }));
   document = { activeElement: null, getElementById(id) { return ui[id.replace(/^playground-/, "")] || null; }, querySelectorAll() { return []; }, createElement(tag) { return new Element(tag.toUpperCase()); } };
   const window = new Element();
+  if (locale) {
+    const storage = new Map([["klyapi-language", locale]]);
+    document.documentElement = {};
+    document.createTreeWalker = () => ({ nextNode: () => null });
+    document.querySelector = () => null;
+    window.dispatchEvent = (event) => window.emit(event.type);
+    vm.runInNewContext(i18nSource, { window, document, Element, NodeFilter: { SHOW_TEXT: 4 }, CustomEvent,
+      MutationObserver: class { observe() {} },
+      localStorage: { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) },
+    }, { filename: "assets/i18n.js" });
+  }
   const requests = [];
   const module = { exports: {} };
   const frames = new Map();
@@ -88,8 +101,29 @@ function playgroundFixture(fetchResponse = async () => { throw new Error("Unexpe
   ui.prompt.value = valid.prompt;
   ui.limit.value = String(valid.maxOutputTokens);
   const instance = module.exports.init({ getModels: () => [{ id: valid.model }] });
-  return { ui, starters, document, requests, instance };
+  if (locale) window.addEventListener("klyapi:languagechange", instance.refreshLocale);
+  return { ui, starters, document, requests, instance, i18n: window.KlyI18n };
 }
+
+test("the Playground localizes HTTP errors, balance notes and personal-key advice on language changes", async (t) => {
+  const fixture = playgroundFixture(async () => new Response("{}", { status: 429 }), { locale: "en" });
+  t.after(() => fixture.instance.dispose());
+  const { ui, instance, i18n } = fixture;
+  const balanceNote = "Son üretim testinde sağlayıcı bu model grubu için yetersiz bakiye bildirdi. Bakiye eklendikten sonra yeniden deneyebilirsin.";
+  instance.setModels([{ id: valid.model, availability: "balance_required", note: balanceNote }]);
+  assert.match(ui["model-note"].textContent, /insufficient balance/);
+  await ui.form.emit("submit");
+  assert.equal(ui.error.textContent, "HTTP 429 · The usage limit has been reached. Wait for your quota to reset.");
+  i18n.setLocale("tr");
+  assert.equal(ui["model-note"].textContent, balanceNote);
+  assert.equal(ui.error.textContent, "HTTP 429 · Kullanım sınırına ulaşıldı. Kotanın yenilenmesini bekle.");
+  i18n.setLocale("en");
+  ui.key.value = "";
+  await ui.form.emit("submit");
+  assert.equal(ui.error.textContent, "Use the personal kly_ key you created in the dashboard. Do not enter your provider key here.");
+  i18n.setLocale("tr");
+  assert.match(ui.error.textContent, /Kaynak sağlayıcı anahtarını buraya girme\.$/);
+});
 
 test("prompt starters fill useful Turkish drafts, focus the prompt and never generate on click", async (t) => {
   const fixture = playgroundFixture();

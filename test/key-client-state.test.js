@@ -5,6 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const config = require('../assets/codex-config');
 const source = fs.readFileSync(path.join(__dirname, '../assets/key.js'), 'utf8');
+const i18nSource = fs.readFileSync(path.join(__dirname, '../assets/i18n.js'), 'utf8');
 
 function deferred() { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; }
 const token = suffix => `kly_${suffix.repeat(43)}`;
@@ -22,7 +23,7 @@ function account({ username = 'Owner', role = 'admin', key = null, keys, usage =
 function metadata(secret, created = '2026-11-21T00:00:00Z') {
   return { prefix: secret.slice(0, 12), created_at: created, expires_at: '2026-12-21T00:00:00Z' };
 }
-function fixture(initial = account(), { lazyModule = false, directoryPicker } = {}) {
+function fixture(initial = account(), { lazyModule = false, directoryPicker, locale } = {}) {
   let now = Date.parse('2026-11-21T12:00:00Z');
   let nextTimer = 1;
   let snapshot = initial;
@@ -121,6 +122,17 @@ function fixture(initial = account(), { lazyModule = false, directoryPicker } = 
     throw new Error(`Unexpected fetch ${options.method} ${url}`);
   };
   class ClockDate extends Date { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } }
+  if (locale) {
+    const storage = new Map([['klyapi-language', locale]]);
+    document.documentElement = {};
+    document.createTreeWalker = () => ({ nextNode: () => null });
+    window.dispatchEvent = event => { for (const callback of windowEvents.get(event.type) || []) callback(event); };
+    vm.runInNewContext(i18nSource, {
+      window, document, Element, NodeFilter: { SHOW_TEXT: 4 },
+      localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
+      MutationObserver: class { observe() {} }, CustomEvent,
+    }, { filename: 'assets/i18n.js' });
+  }
   vm.runInNewContext(source, { window, document, navigator: { clipboard: { writeText: async value => { copied.push(value); } } }, fetch,
     AbortController, Date: ClockDate, Intl, Blob, URL: { createObjectURL: () => 'blob:test', revokeObjectURL() {} },
     setTimeout: (cb, ms) => schedule(cb, ms), clearTimeout: id => timers.delete(id), setInterval: (cb, ms) => schedule(cb, ms, true), clearInterval: id => timers.delete(id),
@@ -258,6 +270,69 @@ test('replacement opens a named creation flow without revoking any existing clie
   assert.equal(f.byId('project-key-name').value,'Codex - yeni');
   assert.equal(f.calls.some(call=>['DELETE','POST'].includes(call.method)),false);
   assert.match(f.byId('project-key-form-note').textContent,/şimdi iptal edilmeyecek/);
+});
+
+test('switching the language of an open key dialog updates its count, actions and suggested replacement', async () => {
+  const key = { ...metadata(token('B')), id: 'key_original', name: 'Proje' };
+  const f = fixture(account({ key, keys: [key] }), { locale: 'en' });
+  await f.flush();
+  await f.click('rotate-key');
+  const name = f.byId('project-key-name');
+  const title = f.byId('project-keys-title');
+  const list = f.byId('project-key-list');
+  const renameButton = () => list.querySelector('.project-key-actions').children[1];
+  assert.equal(title.textContent, 'Your project keys (1/10)');
+  assert.equal(renameButton().textContent, 'Rename');
+  assert.equal(name.value, 'Proje - new');
+  assert.equal(list.querySelector('.project-key-identity').children[0].textContent, 'Proje');
+
+  f.window.KlyI18n.setLocale('tr');
+  assert.equal(title.textContent, 'Proje anahtarların (1/10)');
+  assert.equal(renameButton().textContent, 'Adını düzenle');
+  assert.equal(name.value, 'Proje - yeni');
+  name.value = 'Proje - benim adım';
+  await name.emit('input');
+  f.window.KlyI18n.setLocale('en');
+  assert.equal(name.value, 'Proje - benim adım');
+  await renameButton().click();
+  assert.equal(name.value, 'Proje');
+});
+
+test('unnamed legacy projects localize replacement and rename suggestions until the user types', async () => {
+  const key = { ...metadata(token('C')), id: 'key_legacy', name: '' };
+  const f = fixture(account({ key, keys: [key] }), { locale: 'en' });
+  await f.flush();
+  await f.click('rotate-key');
+  const name = f.byId('project-key-name');
+  assert.equal(name.value, 'Personal project - new');
+  f.window.KlyI18n.setLocale('tr');
+  assert.equal(name.value, 'Kişisel proje - yeni');
+  const actions = f.byId('project-key-list').querySelector('.project-key-actions');
+  await actions.children.find(button => button.textContent === 'Adını düzenle').click();
+  assert.equal(name.value, 'Kişisel proje');
+  f.window.KlyI18n.setLocale('en');
+  assert.equal(name.value, 'Personal project');
+  name.value = 'Project';
+  await name.emit('input');
+  f.window.KlyI18n.setLocale('tr');
+  assert.equal(name.value, 'Project');
+});
+
+test('key rows show localized singular, plural and partial token totals after a language switch', async () => {
+  const cases = [[1, false], [2, false], [1, true], [1234, true], [0, false]];
+  const keys = cases.map(([total, partial], index) => ({
+    ...metadata(token(String(index))), id: `key_${index}`, name: `Project ${index}`,
+    input_tokens_today: total, output_tokens_today: 0, total_tokens_today: total,
+    accounting: { status: partial ? 'partial' : 'complete' },
+  }));
+  const f = fixture(account({ key: keys[0], keys }), { locale: 'en' });
+  await f.flush();
+  await f.click('manage-project-keys');
+  const totals = () => f.byId('project-key-list').querySelectorAll('.project-key-usage')
+    .map(row => row.children.find(child => child.tagName === 'STRONG').textContent);
+  assert.deepEqual(totals(), ['1 token', '2 tokens', 'At least 1 token', 'At least 1,234 tokens', '0 tokens']);
+  f.window.KlyI18n.setLocale('tr');
+  assert.deepEqual(totals(), ['1 token', '2 token', 'En az 1 token', 'En az 1.234 token', '0 token']);
 });
 
 test('revocation submits only the selected opaque id and another project remains usable in the console',async()=>{

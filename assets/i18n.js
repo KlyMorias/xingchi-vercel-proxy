@@ -51,7 +51,7 @@
     ["Kopyala", "Copy"], ["OpenAI uyumlu API", "OpenAI-compatible API"], ["Kurulum rehberi", "Setup guide"], ["API bağlantısı", "API connection"],
     ["Bağlantı kontrol ediliyor", "Checking connection"], ["Model bilgileri yükleniyor.", "Loading model details."], ["Kontrol ediliyor", "Checking"],
     ["Model kataloğu", "Model catalog"], ["Sağlayıcının bildirdiği giriş ve çıkış tokenları uygulama kotasına işlenir.", "Provider-reported input and output tokens count toward the app quota."],
-    ["00:00 UTC’de yenilenir", "Resets at 00:00 UTC"], ["Hız sınırı:", "Rate limit:"], ["istek/dk", "requests/min"],
+    ["00:00 UTC’de yenilenir", "Resets at 00:00 UTC"], ["Hız sınırı:", "Rate limit:"], ["Hız sınırı", "Edit rate limit"], ["istek/dk", "requests/min"],
     ["CANLI API DENEMESİ", "Live API playground"], ["Modelini seç, ilk isteğini gönder ve yanıtı anında izle.", "Choose a model, send a request and watch the response arrive."],
     ["GÖRSEL ÜRETİMİ", "Image generation"], ["Fikrini görüntüye dönüştür", "Turn an idea into an image"],
     ["Codex sohbetinde “uçakta uçan bir kedi oluştur” yaz; kurulumdaki", "In Codex, ask it to “create a cat flying in an airplane”; the setup"],
@@ -116,6 +116,8 @@
     ["Bir istek gönder", "Send a request"], ["ilk-istek.sh", "first-request.sh"], ["Örnek, kendi anahtarınla otomatik güncellenir.", "The example updates automatically with your key."],
     ["Geliştirici konsolu", "Developer console"], ["Anahtarıma dön", "Back to my key"], ["PROJELER / ERİŞİM", "Projects / access"],
     ["Proje anahtarların", "Your project keys"], ["Anahtar yönetimini kapat", "Close key management"],
+    ["Proje anahtarların ({{count}}/10)", "Your project keys ({{count}}/10)"],
+    ["Adını düzenle", "Rename"], ["{{name}} - yeni", "{{name}} - new"],
     ["En fazla 10 aktif anahtar. Günlük token kotası ve hız sınırı hesabın bütün anahtarları arasında paylaşılır. Birini iptal etmek diğerlerini etkilemez.", "Up to 10 active keys. The daily token quota and rate limit are shared across all keys in your account. Revoking one key does not affect the others."],
     ["Yeni projenin adı", "New project name"], ["Örn. Web sitesi, Codex, Test", "e.g. Website, Codex, Test"], ["Anahtar oluştur", "Create key"], ["Vazgeç", "Cancel"],
     ["Tam anahtar yalnızca oluşturulduğunda gösterilir; güvenli bir yerde sakla.", "The full key is shown only once. Store it somewhere safe."],
@@ -142,7 +144,7 @@
     ["API Anahtarını göster", "Show API key"], ["API Anahtarını gizle", "Hide API key"], ["Şifre değiştir", "Change password"], ["Çıkış yap", "Sign out"],
     ["Anahtarın oluşturuldu. Tam anahtarını aşağıdaki kopyalama düğmesiyle kaydet.", "Your key is ready. Save it with the copy button below."],
     ["Yalnızca seçtiğin proje anahtarı iptal edildi.", "Only the selected project key was revoked."],
-    ["Yeni projenin adı", "New project name"], ["Projenin yeni adı", "New project name"], ["Adı kaydet", "Save name"],
+    ["Projenin yeni adı", "New name for this project"], ["Adı kaydet", "Save name"],
     ["Tam anahtar yalnızca oluşturulduğunda gösterilir; güvenli bir yerde sakla.", "The full key is shown only once. Store it somewhere safe."],
     ["Yeni anahtar önce oluşturulur. Uygulamanı taşıdıktan sonra eski anahtarı ayrıca iptal edebilirsin; şimdi iptal edilmeyecek.", "A new key is created first. Revoke the old key after moving your app; it will not be revoked now."],
     ["Yalnızca adı değişir; API anahtarı ve bağlı uygulamalar etkilenmez.", "Only the name changes. The API key and connected apps are unaffected."],
@@ -189,6 +191,8 @@
     ["Kullanıcı erişimi kapatıldı", "User access disabled"], ["Kullanıcı erişimi açıldı", "User access enabled"], ["Şifren güncellendi", "Your password was updated"],
     ["Anahtarın şimdi kopyalayıp kaydet. Sayfadan ayrılınca tamamı tekrar gösterilmez.", "Copy and save your key now. The full key will not be shown again after you leave this page."],
     ["Anahtarın tamamı tekrar gösterilemez. Kaybettiysen yeni bir anahtar oluşturabilirsin.", "The full key cannot be shown again. If you lost it, create a new key."],
+    ["Anahtarını şimdi kopyalayıp kaydet. Sayfadan ayrılınca tamamı tekrar gösterilmez.", "Copy and save your API key now. You can only see the full key while this page is open."],
+    ["API anahtarın kopyalandı", "Your API key was copied"],
     ["Bir yanıtla başla", "Start with a response"], ["İstek kaydı okunamadı.", "Could not read request records."],
     ["Önceki anahtar", "Previous key"], ["Doğrulanmış token sayısı yok; sıfır olarak kabul edilmez.", "No verified token count; usage is not treated as zero."],
     ["Tokenlar doğrulanamadı", "Could not verify tokens"], ["Üretim başlamadı", "Generation did not start"],
@@ -312,7 +316,7 @@
     ["İşlem tamamlanamadı. Biraz sonra yeniden dene.", "The action could not be completed. Try again shortly."],
     ["Sunucu yanıtı gecikti. Yeniden deneyebilirsin.", "The server response was delayed. You can try again."],
     ["Sunucudan geçerli bir yanıt alınamadı. Biraz sonra yeniden dene.", "The server did not return a valid response. Try again shortly."],
-    ["Panelden oluşturduğun kişisel kly_ anahtarını kullan. Kaynak sağlayıcı anahtarını buraya gir.", "Use the personal kly_ key you created in the dashboard. Do not enter your provider key here."],
+    ["Panelden oluşturduğun kişisel kly_ anahtarını kullan. Kaynak sağlayıcı anahtarını buraya girme.", "Use the personal kly_ key you created in the dashboard. Do not enter your provider key here."],
     ["Yanıt görüntülenemeyecek kadar büyük.", "The response is too large to display."],
     ["Yeni oluşturduğun kişisel anahtar bu oturumda otomatik kullanılabilir.", "Your newly created personal key is available automatically in this session."],
     ["Tam anahtarın tekrar gösterilmez; kaydettiğin kişisel kly_ anahtarını gir.", "The full key cannot be shown again; enter the personal kly_ key you saved."],
@@ -371,15 +375,16 @@
 
   function dynamic(text, language) {
     let match;
+    if ((match = /^HTTP (\d{3}) · ([\s\S]+)$/.exec(text))) return `HTTP ${match[1]} · ${translate(match[2], language)}`;
     if (language === "en") {
-      if ((match = /^([\d,.]+) aktif anahtar$/.exec(text))) return `${match[1]} active keys`;
+      if ((match = /^([\d,.]+) aktif anahtar$/.exec(text))) return `${match[1]} active key${match[1] === "1" ? "" : "s"}`;
       if ((match = /^([\d,.]+) model sunuluyor$/.exec(text))) return `${match[1]} models available`;
       if ((match = /^([\d,.]+) \/ ([\d,.]+) kullanıcı$/.exec(text))) return `${match[1]} / ${match[2]} users`;
       if ((match = /^([\d,.]+) kullanıcı$/.exec(text))) return `${match[1]} users`;
       if ((match = /^([\d,.]+) dk önce güncellendi$/.exec(text))) return `Updated ${match[1]} min ago`;
       if ((match = /^([\d,.]+(?:[,.][\d,.]+)?) sn$/.exec(text))) return `${match[1]} sec`;
       if ((match = /^([\d,.]+) saniye sonra yeniden deneyebilirsin\.$/.exec(text))) return `Try again in ${match[1]} seconds.`;
-      if ((match = /^([\d,.]+) aktif anahtar · Tek hesap kotası$/.exec(text))) return `${match[1]} active keys · Shared account quota`;
+      if ((match = /^([\d,.]+) aktif anahtar · Tek hesap kotası$/.exec(text))) return `${translate(`${match[1]} aktif anahtar`, language)} · Shared account quota`;
       if ((match = /^([\d,.]+) istek \/ dakika$/.exec(text))) return `${match[1]} requests per minute`;
       if ((match = /^([\d,.]+) token \/ gün · uygulama kotası$/.exec(text))) return `${match[1]} tokens / day · app quota`;
       if ((match = /^([\d,.]+) token tahmini geçici rezervasyon\. Gerçek kullanım değildir; tamamlanan isteklerin sağlayıcı sayılarıyla değiştirilir\.$/.exec(text))) return `${match[1]} tokens are an estimated temporary reservation, not actual usage; completed requests replace them with provider-reported counts.`;
@@ -390,7 +395,7 @@
       if ((match = /^([\d,.]+) sa sonra yenilenir$/.exec(text))) return `${match[1]} hr until reset`;
       if ((match = /^([\d,.]+) dk sonra yenilenir$/.exec(text))) return `${match[1]} min until reset`;
       if ((match = /^([\d,.]+) gün sonra yenilenir$/.exec(text))) return `${match[1]} days until reset`;
-      if ((match = /^En az ([\d,.]+) token$/.exec(text))) return `At least ${match[1]} tokens`;
+      if ((match = /^(En az )?([\d,.]+) token$/.exec(text))) return `${match[1] ? "At least " : ""}${match[2]} token${match[2] === "1" ? "" : "s"}`;
       if ((match = /^En az ([\d,.]+)$/.exec(text))) return `At least ${match[1]}`;
       if ((match = /^Kaydedilen kullanım: ([\d,.]+) giriş \+ ([\d,.]+) çıkış = ([\d,.]+) token\.$/.exec(text))) return `Recorded usage: ${match[1]} input + ${match[2]} output = ${match[3]} tokens.`;
       if ((match = /^([\d,.]+(?:[,.][\d,.]+)?) dk$/.exec(text))) return `${match[1]} min`;
@@ -403,7 +408,6 @@
       if ((match = /^(.+) zaten var ve bu panelin profili değil; mevcut dosyayı korudum\. Başka adla indir\.$/.exec(text))) return `${match[1]} already exists and is not managed by this console; the existing file was kept. Download the profile under another name.`;
       if ((match = /^Codex ayarları (indirildi|kopyalandı)$/.exec(text))) return `Codex settings ${match[1] === "indirildi" ? "downloaded" : "copied"}`;
       if ((match = /^Örnek ayarlar (indirildi|kopyalandı)\. YOUR_KLYAPI_API_KEY yerine kendi anahtarını ekle\.$/.exec(text))) return `Example settings ${match[1] === "indirildi" ? "downloaded" : "copied"}. Replace YOUR_KLYAPI_API_KEY with your own key.`;
-      if ((match = /^HTTP ([\d,.]+) · (.+)$/.exec(text))) return `HTTP ${match[1]} · ${match[2]}`;
       if ((match = /^(.+): Şifre değiştir$/.exec(text))) return `${match[1]}: Change password`;
       if ((match = /^(.+) tarihinde oluşturuldu$/.exec(text))) return `${match[1]} created`;
       if ((match = /^Geçerlilik: (.+)$/.exec(text))) return `Expires: ${match[1]}`;
@@ -416,7 +420,7 @@
       if ((match = /^Updated ([\d,.]+) min ago$/.exec(text))) return `${match[1]} dk önce güncellendi`;
       if ((match = /^([\d,.]+(?:[,.][\d,.]+)?) sec$/.exec(text))) return `${match[1]} sn`;
       if ((match = /^Try again in ([\d,.]+) seconds\.$/.exec(text))) return `${match[1]} saniye sonra yeniden deneyebilirsin.`;
-      if ((match = /^([\d,.]+) active keys · Shared account quota$/.exec(text))) return `${match[1]} aktif anahtar · Tek hesap kotası`;
+      if ((match = /^([\d,.]+) active keys? · Shared account quota$/.exec(text))) return `${match[1]} aktif anahtar · Tek hesap kotası`;
       if ((match = /^([\d,.]+) requests per minute$/.exec(text))) return `${match[1]} istek / dakika`;
       if ((match = /^([\d,.]+) tokens \/ day · app quota$/.exec(text))) return `${match[1]} token / gün · uygulama kotası`;
       if ((match = /^([\d,.]+) tokens are an estimated temporary reservation, not actual usage; completed requests replace them with provider-reported counts\.$/.exec(text))) return `${match[1]} token tahmini geçici rezervasyon. Gerçek kullanım değildir; tamamlanan isteklerin sağlayıcı sayılarıyla değiştirilir.`;
@@ -428,6 +432,7 @@
       if ((match = /^([\d,.]+) min until reset$/.exec(text))) return `${match[1]} dk sonra yenilenir`;
       if ((match = /^([\d,.]+) days? until reset$/.exec(text))) return `${match[1]} gün sonra yenilenir`;
       if ((match = /^At least ([\d,.]+) tokens?$/.exec(text))) return `En az ${match[1]} token`;
+      if ((match = /^([\d,.]+) tokens$/.exec(text))) return `${match[1]} token`;
       if ((match = /^At least ([\d,.]+)$/.exec(text))) return `En az ${match[1]}`;
       if ((match = /^Recorded usage: ([\d,.]+) input \+ ([\d,.]+) output = ([\d,.]+) tokens\.$/.exec(text))) return `Kaydedilen kullanım: ${match[1]} giriş + ${match[2]} çıkış = ${match[3]} token.`;
       if ((match = /^([\d,.]+(?:[,.][\d,.]+)?) min$/.exec(text))) return `${match[1]} dk`;
@@ -440,7 +445,6 @@
       if ((match = /^(.+) already exists and is not managed by this console; the existing file was kept\. Download the profile under another name\.$/.exec(text))) return `${match[1]} zaten var ve bu panelin profili değil; mevcut dosyayı korudum. Başka adla indir.`;
       if ((match = /^Codex settings (downloaded|copied)$/.exec(text))) return `Codex ayarları ${match[1] === "downloaded" ? "indirildi" : "kopyalandı"}`;
       if ((match = /^Example settings (downloaded|copied)\. Replace YOUR_KLYAPI_API_KEY with your own key\.$/.exec(text))) return `Örnek ayarlar ${match[1] === "downloaded" ? "indirildi" : "kopyalandı"}. YOUR_KLYAPI_API_KEY yerine kendi anahtarını ekle.`;
-      if ((match = /^HTTP ([\d,.]+) · (.+)$/.exec(text))) return `HTTP ${match[1]} · ${match[2]}`;
       if ((match = /^(.+): Change password$/.exec(text))) return `${match[1]}: Şifre değiştir`;
       if ((match = /^(.+) created$/.exec(text))) return `${match[1]} tarihinde oluşturuldu`;
       if ((match = /^Expires: (.+)$/.exec(text))) return `Geçerlilik: ${match[1]}`;

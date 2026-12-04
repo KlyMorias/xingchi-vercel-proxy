@@ -18,6 +18,7 @@
   let authenticationPromise;
   let authenticationRevision = 0;
   let usersRequestRevision = 0;
+  let projectNameSuggestion = null;
   const requestControllers = new Set();
   const AUTO_REFRESH_MS = 60000;
   const USER_CACHE_MS = 30000;
@@ -33,6 +34,7 @@
   });
   let modelCatalogSignature = "";
   let modelCatalog = [];
+  let modelHealth;
   let modelAccess = null;
   let modelAccessRequest = null;
   let modelAccessMessage = "";
@@ -42,7 +44,7 @@
   const localeTag = () => window.KlyI18n?.localeTag?.() || "tr-TR";
   const translate = (value) => window.KlyI18n?.translate?.(value) || value;
   const interpolate = (template, values) => Object.entries(values).reduce(
-    (result, [key, value]) => result.replaceAll(`{{${key}}}`, String(value)), translate(template));
+    (result, [key, value]) => result.replaceAll(`{{${key}}}`, () => String(value)), translate(template));
   const formattedNumber = (number) => new Intl.NumberFormat(localeTag()).format(number);
   const tokenCount = (value) => Number.isSafeInteger(value) && value >= 0 ? value : null;
   const countLabel = (value) => value === null ? "—" : formattedNumber(value);
@@ -264,7 +266,7 @@
         note: typeof item?.note === "string" ? item.note.slice(0, 300) : "" };
     });
     if (!ids.includes(state.model)) state.model = ids[0] || "";
-    const signature = JSON.stringify(modelCatalog);
+    const signature = JSON.stringify([localeTag(), modelCatalog]);
     if (modelCatalogSignature !== signature || !byId("model-catalog").dataset.loaded) {
       modelCatalogSignature = signature;
       const catalog = byId("model-catalog");
@@ -291,7 +293,7 @@
         const use = element("button", "button subtle", "Bu modelle kur");
         use.type = "button";
         const footer = element("div", "model-catalog-note");
-        const option = element("option", "", `${displayName}${needsBalance ? " · Bakiye gerekli" : ""}`);
+        const option = element("option", "", displayName + (needsBalance ? ` · ${translate("Bakiye gerekli")}` : ""), true);
         option.value = id;
         byId("setup-model").append(option);
         use.addEventListener("click", () => { setModel(id); selectView("setup"); });
@@ -305,6 +307,7 @@
         catalog.append(card);
       }
       if (!ids.length) catalog.append(element("p", "users-empty", NO_TEXT_MODELS));
+      if (modelHealth !== undefined) renderModelHealth(modelHealth);
     }
     byId("setup-model").disabled = !ids.length;
     byId("setup-model").value = ids.includes(state.model) ? state.model : "";
@@ -320,7 +323,7 @@
     const selected = modelCatalog.find((model) => model.id === state.model);
     const needsBalance = selected?.availability === "balance_required";
     byId("setup-model-note").textContent = !selected ? translate(NO_TEXT_MODELS)
-      : needsBalance ? selected.note || translate("Bu model için sağlayıcı hesabında özel bakiye gerekiyor.")
+      : needsBalance ? translate(selected.note || "Bu model için sağlayıcı hesabında özel bakiye gerekiyor.")
         : translate("Seçimin yapılandırma dosyasına ve istek örneklerine uygulanır.");
     byId("setup-model-note").classList.toggle("warning", needsBalance);
   }
@@ -409,13 +412,15 @@
   }
 
   function renderModelHealth(health) {
+    modelHealth = health;
     document.querySelectorAll(".model-observed").forEach(node => {
       const item = Array.isArray(health) ? health.find(item => item.model === node.dataset.model) : null;
       const time = value => new Intl.DateTimeFormat(localeTag(), {dateStyle:"short",timeStyle:"short"}).format(new Date(value));
       const lines = [];
       if (item?.last_success_at && Number.isFinite(Date.parse(item.last_success_at))) lines.push(`Hesabında son başarılı yanıt: ${time(item.last_success_at)}`);
       if (item?.last_error_at && Number.isFinite(Date.parse(item.last_error_at))) lines.push(`Son hata: ${time(item.last_error_at)}${item.last_error_code ? ` · ${item.last_error_code}` : ""}`);
-      node.textContent = health === null ? "Son kullanım bilgisi alınamadı. Geçmişten yeniden deneyebilirsin." : lines.length ? lines.join(". ") : "Saklanan geçmişte bu modelle doğrulanmış bir yanıtın henüz yok.";
+      node.textContent = health === null ? translate("Son kullanım bilgisi alınamadı. Geçmişten yeniden deneyebilirsin.")
+        : lines.length ? lines.map(translate).join(". ") : translate("Saklanan geçmişte bu modelle doğrulanmış bir yanıtın henüz yok.");
     });
   }
 
@@ -458,7 +463,7 @@
       if (accounting.legacy_usage_unknown) coverage.push("Önceki isteklerin token ayrıntıları bilinmiyor.");
       coverage.push("Sayılar kaydedilen en az kullanımdır; kalan kota doğrulanamıyor.");
     } else if (!state.unlimited && remaining === null) coverage.push("Kaydedilen kullanım doğrulandı; kullanılabilir günlük kota doğrulanamadı.");
-    byId("usage-coverage").textContent = coverage.join(" ");
+    byId("usage-coverage").textContent = coverage.map(translate).join(" ");
     byId("usage-coverage").hidden = !coverage.length;
     byId("usage-history-link").hidden = !partial;
     const meter = byId("usage-progress");
@@ -749,6 +754,7 @@
 
   function resetKeyEditor() {
     state.keyEditId = null;
+    projectNameSuggestion = null;
     byId("project-key-name").value = "";
     byId("project-key-name-label").textContent = "Yeni projenin adı";
     byId("save-project-key").textContent = "Anahtar oluştur";
@@ -756,12 +762,26 @@
     byId("project-key-form-note").textContent = "Tam anahtar yalnızca oluşturulduğunda gösterilir; güvenli bir yerde sakla.";
   }
 
+  function updateSuggestedProjectName() {
+    if (!projectNameSuggestion) return;
+    let name = projectNameSuggestion.name || translate("Kişisel proje");
+    if (projectNameSuggestion.replacement) {
+      const template = "{{name}} - yeni";
+      const maxLength = 48 - interpolate(template, { name: "" }).length;
+      // Keep whole Unicode characters within the input's UTF-16 maxlength.
+      const prefix = name.slice(0, maxLength).replace(/[\uD800-\uDBFF]$/u, "").trimEnd();
+      name = interpolate(template, { name: prefix });
+    }
+    byId("project-key-name").value = name;
+  }
+
   function openProjectKeys({ replacement = false } = {}) {
     if (!state.loaded || !state.user) return;
     resetKeyEditor();
     byId("project-key-message").hidden = true;
     if (replacement && state.key) {
-      byId("project-key-name").value = `${(state.key.name || "Kişisel proje").slice(0,41).trimEnd()} - yeni`;
+      projectNameSuggestion = { name: state.key.name, replacement: true };
+      updateSuggestedProjectName();
       byId("project-key-form-note").textContent = "Yeni anahtar önce oluşturulur. Uygulamanı taşıdıktan sonra eski anahtarı ayrıca iptal edebilirsin; şimdi iptal edilmeyecek.";
     }
     renderProjectKeys();
@@ -814,7 +834,9 @@
       actions.append(selected);
       const rename = actionButton("Adını düzenle", () => {
         state.keyEditId = key.id;
-        byId("project-key-name").value = key.name || "Kişisel proje";
+        projectNameSuggestion = key.name ? null : { replacement: false };
+        if (key.name) byId("project-key-name").value = key.name;
+        else updateSuggestedProjectName();
         byId("project-key-name-label").textContent = "Projenin yeni adı";
         byId("save-project-key").textContent = "Adı kaydet";
         byId("cancel-key-rename").hidden = false;
@@ -825,7 +847,7 @@
       row.append(identity, usage, actions);
       list.append(row);
     }
-    byId("project-keys-title").textContent = `Proje anahtarların (${state.keys.length}/10)`;
+    byId("project-keys-title").textContent = interpolate("Proje anahtarların ({{count}}/10)", { count: state.keys.length });
   }
 
   async function saveProjectKey(event) {
@@ -1383,6 +1405,7 @@
   byId("manage-project-keys").addEventListener("click", () => openProjectKeys());
   byId("next-manage-keys").addEventListener("click", () => openProjectKeys());
   byId("project-key-form").addEventListener("submit", saveProjectKey);
+  byId("project-key-name").addEventListener("input", () => { projectNameSuggestion = null; });
   byId("cancel-key-rename").addEventListener("click", resetKeyEditor);
   byId("project-key-select").addEventListener("change", event => { const key = state.keys.find(key => (key.id || "legacy") === event.target.value); if (key) selectProjectKey(key); });
   byId("retry-keys").addEventListener("click", refresh);
@@ -1438,6 +1461,7 @@
   activity = window.KlyActivity?.init?.({ api, onTry: () => selectView("playground"), onHealth: renderModelHealth });
   window.addEventListener("klyapi:languagechange", () => {
     if (state.snapshot) render(state.snapshot, { localeOnly: true });
+    if (byId("project-keys-dialog").open) updateSuggestedProjectName();
     if (state.user?.role === "admin" && state.view === "users") renderUsers();
     renderModelAccess();
     activity?.refreshLocale?.();
