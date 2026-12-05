@@ -1,4 +1,5 @@
 .git/
+.vercel/
 .env*
 test/
 node_modules/

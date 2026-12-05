@@ -23,20 +23,31 @@
   const USER_CACHE_MS = 30000;
   const MODEL_NAMES = Object.freeze({ "gpt-6.1-sol": "GPT 6.1 Sol", "gpt-6-astra": "GPT 6 Astra", "gpt-6.2-sol": "GPT 6.2 Sol", "gpt-6.2-astra": "GPT 6.2 Astra" });
   // Keep this guide deliberately conservative: these are the routes exposed by
-  // this console. Image generation is a separate GPT Image 2 tool, and image
+  // this console. Image generation is a separate GPT Image 2.6 tool, and image
   // editing is not enabled because the configured provider rejected that route.
   const MODEL_CAPABILITIES = Object.freeze({
     textRoutes: "/api/v1/responses · /api/v1/chat/completions · /api/v1/messages",
     textModes: "Responses · Chat Completions · Messages",
-    imageGeneration: "GPT Image 2 · ayrı araç",
+    imageGeneration: "GPT Image 2.6 · ayrı araç",
     imageEditing: "Şu an desteklenmiyor",
   });
   let modelCatalogSignature = "";
   let modelCatalog = [];
+  let modelHealth;
   let modelAccess = null;
   let modelAccessRequest = null;
   let modelAccessMessage = "";
   let modelAccessError = false;
+  let adminModels = null;
+  let adminModelsRequest = null;
+  let adminModelsMessage = "";
+  let adminModelsError = false;
+  let editingModelId = null;
+  let adminModelEditorOpen = false;
+  let adminModelInitialValues = null;
+  const validModelId = (id) => typeof id === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(id)
+    && !["__proto__", "constructor", "prototype", "default"].includes(id.toLowerCase());
+  const REASONING_EFFORTS = new Set(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]);
   const NO_TEXT_MODELS = "Şu anda kullanılabilir metin modeli yok.";
 
   const localeTag = () => window.KlyI18n?.localeTag?.() || "tr-TR";
@@ -112,7 +123,8 @@
     state.user = user;
     if (changed) {
       clearModelAccess();
-      if (state.view === "models") loadModelAccess();
+      clearAdminModels();
+      if (state.view === "models") { loadModelAccess(); loadAdminModels(); }
     }
     for (const id of ["sidebar-user", "account-name"]) {
       byId(id).dataset.noTranslate = "";
@@ -257,14 +269,16 @@
 
   function renderModels(service) {
     const offered = Array.isArray(service?.models) ? service.models : [{ id: service?.model || "gpt-6.1-sol" }];
-    const ids = [...new Set(offered.map((model) => model?.id).filter((id) => Object.hasOwn(MODEL_NAMES, id)))];
+    const ids = [...new Set(offered.map((model) => model?.id).filter(validModelId))];
     modelCatalog = ids.map((id) => {
       const item = offered.find((model) => model?.id === id);
-      return { id, name: MODEL_NAMES[id], availability: item?.availability === "balance_required" ? "balance_required" : "configured",
+      const name = typeof item?.name === "string" && item.name.trim() && !/[\u0000-\u001f\u007f]/.test(item.name)
+        ? item.name.trim().slice(0, 120) : MODEL_NAMES[id] || id;
+      return { id, name, availability: item?.availability === "balance_required" ? "balance_required" : "configured",
         note: typeof item?.note === "string" ? item.note.slice(0, 300) : "" };
     });
     if (!ids.includes(state.model)) state.model = ids[0] || "";
-    const signature = JSON.stringify(modelCatalog);
+    const signature = JSON.stringify([localeTag(), modelCatalog]);
     if (modelCatalogSignature !== signature || !byId("model-catalog").dataset.loaded) {
       modelCatalogSignature = signature;
       const catalog = byId("model-catalog");
@@ -291,7 +305,7 @@
         const use = element("button", "button subtle", "Bu modelle kur");
         use.type = "button";
         const footer = element("div", "model-catalog-note");
-        const option = element("option", "", `${displayName}${needsBalance ? " · Bakiye gerekli" : ""}`);
+        const option = element("option", "", needsBalance ? `${displayName} · ${translate("Bakiye gerekli")}` : displayName, true);
         option.value = id;
         byId("setup-model").append(option);
         use.addEventListener("click", () => { setModel(id); selectView("setup"); });
@@ -305,6 +319,7 @@
         catalog.append(card);
       }
       if (!ids.length) catalog.append(element("p", "users-empty", NO_TEXT_MODELS));
+      if (modelHealth !== undefined) renderModelHealth(modelHealth);
     }
     byId("setup-model").disabled = !ids.length;
     byId("setup-model").value = ids.includes(state.model) ? state.model : "";
@@ -320,7 +335,7 @@
     const selected = modelCatalog.find((model) => model.id === state.model);
     const needsBalance = selected?.availability === "balance_required";
     byId("setup-model-note").textContent = !selected ? translate(NO_TEXT_MODELS)
-      : needsBalance ? selected.note || translate("Bu model için sağlayıcı hesabında özel bakiye gerekiyor.")
+      : needsBalance ? translate(selected.note || "Bu model için sağlayıcı hesabında özel bakiye gerekiyor.")
         : translate("Seçimin yapılandırma dosyasına ve istek örneklerine uygulanır.");
     byId("setup-model-note").classList.toggle("warning", needsBalance);
   }
@@ -408,19 +423,188 @@
     }
   }
 
+  const adminModelFields = ["id", "name", "base-url", "upstream", "admin-key", "user-key", "clear-admin-key", "clear-user-key", "auth-mode", "context-window", "reasoning", "image-input"];
+
+  function resetAdminModelEditor() {
+    editingModelId = null;
+    adminModelEditorOpen = false;
+    adminModelInitialValues = null;
+    for (const field of adminModelFields) {
+      const input = byId(`admin-model-${field}`);
+      input.value = "";
+      input.checked = false;
+    }
+    byId("admin-model-id").readOnly = false;
+    byId("admin-model-form").hidden = true;
+    byId("admin-model-form-message").textContent = "";
+    byId("admin-model-form-message").hidden = true;
+  }
+
+  function clearAdminModels() {
+    adminModels = null;
+    adminModelsRequest = null;
+    adminModelsMessage = "";
+    adminModelsError = false;
+    resetAdminModelEditor();
+    renderAdminModels();
+  }
+
+  function renderAdminModels() {
+    const visible = !suspended && state.user?.role === "admin" && state.view === "models";
+    const busy = Boolean(adminModelsRequest);
+    byId("admin-models-panel").hidden = !visible;
+    byId("admin-models-status").textContent = visible ? translate(adminModelsMessage) : "";
+    byId("admin-models-status").classList.toggle("warning", visible && adminModelsError);
+    byId("admin-model-form").hidden = !visible || !adminModelEditorOpen;
+    for (const id of ["refresh-admin-models", "add-admin-model", "save-admin-model"]) byId(id).disabled = busy;
+    for (const field of adminModelFields) byId(`admin-model-${field}`).disabled = busy;
+    const list = byId("admin-model-list");
+    list.setAttribute("aria-busy", String(busy));
+    list.replaceChildren();
+    if (!visible) return;
+    if (adminModels && !adminModels.length) list.append(element("li", "admin-model-empty", "Henüz model yok."));
+    for (const model of adminModels || []) {
+      const row = element("li", "admin-model-row");
+      const identity = element("div", "model-access-identity");
+      identity.append(element("strong", "", model.name, true), element("code", "", model.id, true), element("span", "admin-model-url", model.base_url, true));
+      const details = element("div", "admin-model-details");
+      details.append(element("span", "outline-badge", model.builtin ? "Yerleşik" : "Özel"),
+        element("span", "", model.admin_configured ? "Owner anahtarı tanımlı" : "Owner anahtarı eksik"),
+        element("span", "", model.user_configured ? "User anahtarı tanımlı" : "User anahtarı eksik"));
+      const actions = element("div", "admin-model-actions");
+      const edit = actionButton("Düzenle", () => openAdminModelEditor(model), busy);
+      edit.setAttribute("aria-label", interpolate("{{model}} modelini düzenle", { model: model.name }));
+      const remove = actionButton("Sil", () => deleteAdminModel(model), busy);
+      remove.setAttribute("aria-label", interpolate("{{model}} modelini sil", { model: model.name }));
+      actions.append(edit, remove);
+      row.append(identity, details, actions);
+      list.append(row);
+    }
+  }
+
+  function openAdminModelEditor(model) {
+    if (suspended || state.user?.role !== "admin" || state.view !== "models" || adminModelsRequest) return;
+    resetAdminModelEditor();
+    editingModelId = model?.id || null;
+    adminModelEditorOpen = true;
+    byId("admin-model-editor-title").textContent = translate(model ? "Modeli düzenle" : "Model ekle");
+    const values = { id: model?.id || "", name: model?.name || "", "base-url": model?.base_url || "", upstream: model?.upstream_model || "",
+      "auth-mode": model?.auth_mode || "authorization", "context-window": String(model?.context_window || 128000),
+      reasoning: (model?.reasoning_efforts || ["low", "medium", "high"]).join(", ") };
+    for (const [field, value] of Object.entries(values)) byId(`admin-model-${field}`).value = value;
+    byId("admin-model-id").readOnly = Boolean(model);
+    byId("admin-model-image-input").checked = model?.image_input === true;
+    adminModelInitialValues = { context_window: values["context-window"], reasoning_efforts: values.reasoning, image_input: byId("admin-model-image-input").checked };
+    byId("admin-model-admin-key-status").textContent = translate(model?.admin_configured ? "Tanımlı; boş bırakırsan korunur." : "Henüz tanımlı değil.");
+    byId("admin-model-user-key-status").textContent = translate(model?.user_configured ? "Tanımlı; boş bırakırsan korunur." : "Henüz tanımlı değil.");
+    renderAdminModels();
+    byId(model ? "admin-model-name" : "admin-model-id").focus();
+  }
+
+  function safeAdminModels(data) {
+    if (!Array.isArray(data?.models) || data.models.length > 100) throw new Error("Invalid model metadata");
+    return data.models.map(model => {
+      if (!record(model) || !validModelId(model.id) || typeof model.name !== "string" || model.name.length > 120
+        || typeof model.base_url !== "string" || model.base_url.length > 512 || typeof model.upstream_model !== "string"
+        || typeof model.admin_configured !== "boolean" || typeof model.user_configured !== "boolean") throw new Error("Invalid model metadata");
+      const safe = { id: model.id, name: model.name || model.id, base_url: model.base_url, upstream_model: model.upstream_model,
+        auth_mode: model.auth_mode === "x-api-key" ? "x-api-key" : "authorization", admin_configured: model.admin_configured,
+        user_configured: model.user_configured, builtin: model.builtin === true, enabled: model.enabled === true };
+      if (Number.isSafeInteger(model.context_window) && model.context_window >= 1024 && model.context_window <= 10000000) safe.context_window = model.context_window;
+      if (typeof model.image_input === "boolean") safe.image_input = model.image_input;
+      if (Array.isArray(model.reasoning_efforts) && model.reasoning_efforts.every(value => REASONING_EFFORTS.has(value))) safe.reasoning_efforts = [...new Set(model.reasoning_efforts)];
+      return safe;
+    });
+  }
+
+  async function loadAdminModels(method = "GET", payload) {
+    if (suspended || state.user?.role !== "admin" || state.view !== "models" || adminModelsRequest) return;
+    const request = {};
+    adminModelsRequest = request;
+    adminModelsMessage = method === "GET" ? "Model yapılandırması alınıyor…" : method === "DELETE" ? "Model siliniyor…" : "Model kaydediliyor…";
+    adminModelsError = false;
+    renderAdminModels();
+    try {
+      const data = await api("/api/admin-models", method, payload);
+      if (adminModelsRequest !== request) return;
+      adminModels = safeAdminModels(data);
+      if (method !== "GET") {
+        resetAdminModelEditor();
+        if (refreshPromise) await refreshPromise;
+        if (adminModelsRequest !== request) return;
+        await refresh({ background: true, allowBusy: true });
+        if (adminModelsRequest !== request) return;
+        clearModelAccess();
+        await loadModelAccess();
+        if (adminModelsRequest !== request) return;
+      }
+      adminModelsMessage = method === "GET" ? "" : method === "POST" ? "Model eklendi." : method === "DELETE" ? "Model silindi." : "Model güncellendi.";
+    } catch {
+      if (adminModelsRequest !== request) return;
+      adminModelsMessage = method === "GET" ? "Model yapılandırması alınamadı. Tekrar dene." : method === "DELETE" ? "Model silinemedi. Yenileyip tekrar dene." : "Model kaydedilemedi. Alanları kontrol edip tekrar dene.";
+      adminModelsError = true;
+    } finally {
+      if (adminModelsRequest === request) {
+        adminModelsRequest = null;
+        renderAdminModels();
+      }
+    }
+  }
+
+  async function saveAdminModel(event) {
+    event.preventDefault();
+    const adminKey = byId("admin-model-admin-key").value.trim();
+    const userKey = byId("admin-model-user-key").value.trim();
+    byId("admin-model-admin-key").value = "";
+    byId("admin-model-user-key").value = "";
+    if (suspended || state.user?.role !== "admin" || state.view !== "models" || adminModelsRequest || !adminModelEditorOpen) return;
+    const value = field => byId(`admin-model-${field}`).value.trim();
+    const payload = { id: editingModelId || value("id"), name: value("name"), base_url: value("base-url"), upstream_model: value("upstream"), auth_mode: value("auth-mode") };
+    const contextRaw = value("context-window");
+    const context = Number(contextRaw);
+    const reasoningRaw = value("reasoning");
+    const reasoning = [...new Set(reasoningRaw.split(",").map(part => part.trim()).filter(Boolean))];
+    const image = byId("admin-model-image-input").checked;
+    let error = "";
+    if (!validModelId(payload.id) || !payload.name || payload.name.length > 120 || !payload.upstream_model || payload.upstream_model.length > 200
+      || /[\x00-\x1f\x7f]/.test(payload.name + payload.upstream_model) || !/^https:\/\/[^\s\\]+$/i.test(payload.base_url) || payload.base_url.length > 512
+      || !["authorization", "x-api-key"].includes(payload.auth_mode) || !Number.isSafeInteger(context) || context < 1024 || context > 10000000
+      || !reasoning.every(level => REASONING_EFFORTS.has(level))) error = "Model alanlarını kontrol et.";
+    if ((adminKey && byId("admin-model-clear-admin-key").checked) || (userKey && byId("admin-model-clear-user-key").checked)) error = "Anahtarı aynı anda değiştirip silemezsin.";
+    if ([adminKey, userKey].some(key => key.length > 4096 || /[^\x20-\x7e]/.test(key))) error = "Sağlayıcı anahtarı geçersiz.";
+    if (error) { showFormMessage("admin-model-form-message", translate(error)); return; }
+    byId("admin-model-form-message").hidden = true;
+    if (adminKey) payload.admin_api_key = adminKey;
+    if (userKey) payload.user_api_key = userKey;
+    if (byId("admin-model-clear-admin-key").checked) payload.clear_admin_key = true;
+    if (byId("admin-model-clear-user-key").checked) payload.clear_user_key = true;
+    if (!editingModelId || contextRaw !== adminModelInitialValues?.context_window) payload.context_window = context;
+    if (!editingModelId || reasoningRaw !== adminModelInitialValues?.reasoning_efforts) payload.reasoning_efforts = reasoning;
+    if (!editingModelId || image !== adminModelInitialValues?.image_input) payload.image_input = image;
+    await loadAdminModels(editingModelId ? "PATCH" : "POST", payload);
+  }
+
+  async function deleteAdminModel(model) {
+    if (suspended || state.user?.role !== "admin" || state.view !== "models" || adminModelsRequest) return;
+    if (!window.confirm(interpolate("{{model}} modelini kalıcı olarak silmek istiyor musun?", { model: model.name }))) return;
+    resetAdminModelEditor();
+    await loadAdminModels("DELETE", { id: model.id });
+  }
+
   function renderModelHealth(health) {
+    modelHealth = health;
     document.querySelectorAll(".model-observed").forEach(node => {
       const item = Array.isArray(health) ? health.find(item => item.model === node.dataset.model) : null;
       const time = value => new Intl.DateTimeFormat(localeTag(), {dateStyle:"short",timeStyle:"short"}).format(new Date(value));
       const lines = [];
       if (item?.last_success_at && Number.isFinite(Date.parse(item.last_success_at))) lines.push(`Hesabında son başarılı yanıt: ${time(item.last_success_at)}`);
       if (item?.last_error_at && Number.isFinite(Date.parse(item.last_error_at))) lines.push(`Son hata: ${time(item.last_error_at)}${item.last_error_code ? ` · ${item.last_error_code}` : ""}`);
-      node.textContent = health === null ? "Son kullanım bilgisi alınamadı. Geçmişten yeniden deneyebilirsin." : lines.length ? lines.join(". ") : "Saklanan geçmişte bu modelle doğrulanmış bir yanıtın henüz yok.";
+      node.textContent = health === null ? translate("Son kullanım bilgisi alınamadı. Geçmişten yeniden deneyebilirsin.") : lines.length ? lines.map(translate).join(". ") : translate("Saklanan geçmişte bu modelle doğrulanmış bir yanıtın henüz yok.");
     });
   }
 
   function setModel(model) {
-    if (!Object.hasOwn(MODEL_NAMES, model) || ![...byId("setup-model").options].some((option) => option.value === model)) return;
+    if (![...byId("setup-model").options].some((option) => option.value === model)) return;
     state.model = model;
     byId("setup-model").value = model;
     byId("setup-selected-model").dataset.noTranslate = "";
@@ -458,7 +642,7 @@
       if (accounting.legacy_usage_unknown) coverage.push("Önceki isteklerin token ayrıntıları bilinmiyor.");
       coverage.push("Sayılar kaydedilen en az kullanımdır; kalan kota doğrulanamıyor.");
     } else if (!state.unlimited && remaining === null) coverage.push("Kaydedilen kullanım doğrulandı; kullanılabilir günlük kota doğrulanamadı.");
-    byId("usage-coverage").textContent = coverage.join(" ");
+    byId("usage-coverage").textContent = coverage.map(translate).join(" ");
     byId("usage-coverage").hidden = !coverage.length;
     byId("usage-history-link").hidden = !partial;
     const meter = byId("usage-progress");
@@ -562,6 +746,7 @@
     byId("access-key-count").textContent = translate(state.keys.length ? `${state.keys.length} aktif anahtar · Tek hesap kotası` : "Adlandırılmış anahtarını oluştur, uygulamanı bağla");
 
     renderService(data.service);
+    renderAdminModels();
     updateUsageClock();
     scheduleRefresh();
     setBusy(state.busy);
@@ -623,6 +808,7 @@
       state.user = null;
       identityRevision++;
       clearModelAccess();
+      clearAdminModels();
       clearSensitiveKey();
       activity?.clear();
       state.users = [];
@@ -761,7 +947,7 @@
     resetKeyEditor();
     byId("project-key-message").hidden = true;
     if (replacement && state.key) {
-      byId("project-key-name").value = `${(state.key.name || "Kişisel proje").slice(0,41).trimEnd()} - yeni`;
+      byId("project-key-name").value = `${(state.key.name || translate("Kişisel proje")).slice(0,41).trimEnd()} - ${translate("yeni")}`;
       byId("project-key-form-note").textContent = "Yeni anahtar önce oluşturulur. Uygulamanı taşıdıktan sonra eski anahtarı ayrıca iptal edebilirsin; şimdi iptal edilmeyecek.";
     }
     renderProjectKeys();
@@ -814,7 +1000,7 @@
       actions.append(selected);
       const rename = actionButton("Adını düzenle", () => {
         state.keyEditId = key.id;
-        byId("project-key-name").value = key.name || "Kişisel proje";
+        byId("project-key-name").value = key.name || translate("Kişisel proje");
         byId("project-key-name-label").textContent = "Projenin yeni adı";
         byId("save-project-key").textContent = "Adı kaydet";
         byId("cancel-key-rename").hidden = false;
@@ -998,6 +1184,8 @@
     if (view === "users" && state.user?.role !== "admin") view = "overview";
     const changed = state.view !== view;
     state.view = view;
+    if (changed && view !== "models") clearAdminModels();
+    else renderAdminModels();
     const users = view === "users";
     const models = view === "models";
     const setup = view === "setup";
@@ -1035,6 +1223,7 @@
     if (models) {
       activity?.loadHealth();
       loadModelAccess();
+      loadAdminModels();
     }
     scheduleRefresh();
   }
@@ -1249,6 +1438,7 @@
 
   async function logout() {
     byId("logout").disabled = true;
+    clearAdminModels();
     try {
       await api("/api/auth", "POST", { action: "logout" });
       state.user = null;
@@ -1278,7 +1468,7 @@
   function filteredCommands() {
     const query = byId("command-search").value.trim().toLocaleLowerCase(localeTag());
     return commandViews.filter((item) => (!item.admin || state.user?.role === "admin")
-      && `${item.label} ${item.description}`.toLocaleLowerCase(localeTag()).includes(query));
+      && `${translate(item.label)} ${translate(item.description)}`.toLocaleLowerCase(localeTag()).includes(query));
   }
 
   function runCommand(view) {
@@ -1334,6 +1524,10 @@
   byId("usage-history-link").addEventListener("click", () => selectView("activity"));
   byId("setup-model").addEventListener("change", (event) => setModel(event.target.value));
   byId("refresh-model-access").addEventListener("click", () => loadModelAccess());
+  byId("refresh-admin-models").addEventListener("click", () => loadAdminModels());
+  byId("add-admin-model").addEventListener("click", () => openAdminModelEditor());
+  byId("cancel-admin-model").addEventListener("click", () => { resetAdminModelEditor(); renderAdminModels(); });
+  byId("admin-model-form").addEventListener("submit", saveAdminModel);
   byId("aside-model-link").addEventListener("click", () => selectView("models"));
   byId("footer-key-link").addEventListener("click", (event) => {
     event.preventDefault();
@@ -1418,6 +1612,7 @@
     for (const url of downloadUrls) URL.revokeObjectURL(url);
     downloadUrls.clear();
     clearModelAccess();
+    clearAdminModels();
     clearSensitiveKey();
     activity?.clear();
     if (byId("project-keys-dialog").open) byId("project-keys-dialog").close();
@@ -1439,7 +1634,9 @@
   window.addEventListener("klyapi:languagechange", () => {
     if (state.snapshot) render(state.snapshot, { localeOnly: true });
     if (state.user?.role === "admin" && state.view === "users") renderUsers();
+    if (byId("command-dialog").open) renderCommands();
     renderModelAccess();
+    renderAdminModels();
     activity?.refreshLocale?.();
     playground?.refreshLocale?.();
     updateExample();

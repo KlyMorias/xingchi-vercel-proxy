@@ -5,6 +5,7 @@ const { collectResponse, streamResponse } = require("../lib/responses-transport"
 const { publicResponse, createResponsesStream } = require("../lib/public-responses");
 const { startKeepalive } = require("../lib/client-keepalive");
 const { DEFAULT_MODEL, resolveModel, modelConfiguredByRole } = require("../lib/models");
+const { validId } = require("../lib/model-registry");
 const { codexCatalog } = require("../lib/codex-catalog");
 const { readJsonBody } = require("../lib/request-body");
 const { estimatedTokens, actualTokens } = require("../lib/token-usage");
@@ -145,12 +146,9 @@ return async function handler(req, res) {
   }
 
   const authMode = process.env.UPSTREAM_AUTH_MODE || "authorization";
-  if (req.method === "POST" && !["authorization", "x-api-key"].includes(authMode)) {
-    sendJson(res, 503, "Upstream credentials are not configured");
-    return;
-  }
 
   let body;
+  let upstreamPayload;
   let tokenBudget;
   let clientPayload;
   let clientStream = false;
@@ -167,11 +165,14 @@ return async function handler(req, res) {
       // The memory-bounded standalone gateway can collect the now-unreachable
       // decoded buffers before serializing another large upstream request.
       if (typeof bodyLimits?.afterRead === "function") bodyLimits.afterRead(req);
-      selectedModel = resolveModel(payload.model === undefined ? DEFAULT_MODEL : payload.model);
-      if (!selectedModel) {
+      const modelId = payload.model === undefined ? DEFAULT_MODEL : payload.model;
+      if (!validId(modelId)) {
         sendJson(res, 400, "Requested model is not available");
         return;
       }
+      // Stored models and credentials are resolved atomically with admission.
+      // The static hint preserves compatibility for stores without that feature.
+      selectedModel = resolveModel(modelId) || { id: modelId, apiKey: null };
       if (payload.n !== undefined && payload.n !== 1) {
         sendJson(res, 400, "Only one output per request is supported");
         return;
@@ -182,7 +183,6 @@ return async function handler(req, res) {
       }
       clientStream = payload.stream === true;
       clientPayload = enforceOutputLimit({ ...payload, model: selectedModel.id }, path);
-      let upstreamPayload;
       if (format === "chat") upstreamPayload = chatRequestToResponses(clientPayload);
       else if (format === "messages") upstreamPayload = messagesRequestToResponses(clientPayload);
       else {
@@ -201,13 +201,6 @@ return async function handler(req, res) {
       const history = prepareConversationHistory(upstreamPayload);
       upstreamPayload = history.payload;
       if (history.folded) res.setHeader("x-klyapi-history", "folded");
-      // Omniai limits each inline image to 1 MiB. Apply the same conversion
-      // after format/history handling for every role and supported endpoint.
-      if (selectedModel.origin === "https://sub.omniai.cc") {
-        const images = await normalizeInputImages(upstreamPayload);
-        upstreamPayload = images.payload;
-        if (images.normalizedImages) res.setHeader("x-klyapi-images", String(images.normalizedImages));
-      }
       body = JSON.stringify({ ...upstreamPayload, instructions: upstreamPayload.instructions || "You are a helpful assistant.", stream: true, store: false });
       tokenBudget = estimatedTokens(body, upstreamPayload.max_output_tokens);
     } catch (error) {
@@ -238,7 +231,7 @@ return async function handler(req, res) {
       if (req.method === "POST") {
         // Role came from the same atomic key/account validation as admission.
         // Never accept role hints from request headers or JSON.
-        selectedModel = resolveModel(selectedModel.id, process.env, { isAdmin: access.isAdmin === true });
+        selectedModel = access.selectedModel || resolveModel(selectedModel.id, process.env, { isAdmin: access.isAdmin === true });
       }
     } catch (error) {
       diagnostics("quota", { reason: ["read_unavailable", "write_unavailable", "storage_busy"].includes(error.code) ? error.code : "storage_unavailable" });
@@ -306,7 +299,6 @@ return async function handler(req, res) {
     // write is visible as partial accounting until actual usage can reconcile.
     await store.markUnknown?.(reservation, activityDetails('unknown', { usage_status: 'unavailable', ...details }));
   };
-  const url = `${selectedModel.origin || UPSTREAM_ORIGIN}/v1/responses`;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 280_000);
   const abortOnClientDisconnect = () => controller.abort();
@@ -316,13 +308,34 @@ return async function handler(req, res) {
   req.on?.("aborted", abortOnClientDisconnect);
   res.on?.("close", abortOnResponseClose);
   const keepalive = req.method === "POST" ? startKeepalive(res, { stream: clientStream, intervalMs: keepaliveIntervalMs }) : null;
-  let phase = "fetch";
+  let phase = "prepare";
   try {
+    const effectiveAuthMode = selectedModel?.authMode || authMode;
+    if (!selectedModel || !["authorization", "x-api-key"].includes(effectiveAuthMode)) {
+      const error = new Error("Upstream credentials are not configured");
+      error.statusCode = 503;
+      error.code = "model_unconfigured";
+      throw error;
+    }
+    const url = selectedModel.baseUrl ? `${selectedModel.baseUrl}/responses`
+      : `${selectedModel.origin || UPSTREAM_ORIGIN}/v1/responses`;
+    // Apply destination-specific limits only after authoritative routing.
+    if (new URL(url).origin === "https://sub.omniai.cc") {
+      const images = await normalizeInputImages(upstreamPayload);
+      upstreamPayload = images.payload;
+      if (images.normalizedImages) res.setHeader("x-klyapi-images", String(images.normalizedImages));
+    }
+    body = JSON.stringify({ ...upstreamPayload, model: selectedModel.upstreamModel || selectedModel.id,
+      instructions: upstreamPayload.instructions || "You are a helpful assistant.", stream: true, store: false });
+    if (controller.signal.aborted || req.aborted || res.destroyed) {
+      throw new Error("Request aborted before provider dispatch");
+    }
+    phase = "fetch";
     const upstreamStart = performance.now();
     providerStarted = true;
     const upstream = await fetch(url, {
       method: req.method,
-      headers: upstreamHeaders(req, selectedModel.apiKey, selectedModel.authMode || authMode),
+      headers: upstreamHeaders(req, selectedModel.apiKey, effectiveAuthMode),
       body,
       redirect: "manual",
       signal: controller.signal,
@@ -371,19 +384,22 @@ return async function handler(req, res) {
   } catch (error) {
     keepalive?.stop();
     const invalidUsage = error.code === "invalid_token_usage" || error.code === "conflicting_token_usage";
+    const preparationError = !providerStarted && phase === "prepare" && ["invalid_input_image", "model_unconfigured"].includes(error.code);
+    const failureStatus = preparationError ? error.statusCode : phase === "settlement" && !invalidUsage ? 503 : 502;
     diagnostics(phase, { reason: controller.signal.aborted ? "aborted" : ["invalid_event", "incomplete_stream", "upstream_generation_failed", "invalid_token_usage", "conflicting_token_usage"].includes(error.code) ? error.code : "upstream_request_failed" });
     const clientGone = req.aborted || res.destroyed;
     const historyFailure = { status: clientGone ? 'cancelled' : 'error',
-      http_status: clientGone ? null : res.headersSent ? res.statusCode : phase === 'settlement' && !invalidUsage ? 503 : 502,
+      http_status: clientGone ? null : res.headersSent ? res.statusCode : failureStatus,
       error_code: clientGone ? 'client_disconnected' : controller.signal.aborted ? 'upstream_timeout'
-        : invalidUsage ? 'invalid_token_usage' : phase === 'settlement' ? 'token_accounting_unavailable'
+        : preparationError ? error.code : invalidUsage ? 'invalid_token_usage' : phase === 'settlement' ? 'token_accounting_unavailable'
         : ['invalid_event', 'incomplete_stream', 'upstream_generation_failed'].includes(error.code) ? error.code : 'upstream_request_failed' };
     try { if (providerStarted) await recordUnknown(historyFailure); else await refund(historyFailure); }
     catch { diagnostics("accounting_unknown", { reason: "storage_unavailable" }); }
     if (!res.destroyed && !res.headersSent) {
-      res.setHeader("x-klyapi-error-source", invalidUsage ? "upstream_usage" : phase === "settlement" ? "quota_storage" : "upstream_transport");
-      sendJson(res, phase === "settlement" && !invalidUsage ? 503 : 502,
-        invalidUsage ? { code: "invalid_token_usage", message: "Provider did not return valid token usage" }
+      res.setHeader("x-klyapi-error-source", preparationError ? "request_preparation" : invalidUsage ? "upstream_usage" : phase === "settlement" ? "quota_storage" : "upstream_transport");
+      sendJson(res, failureStatus,
+        preparationError ? { code: error.code, message: error.message }
+          : invalidUsage ? { code: "invalid_token_usage", message: "Provider did not return valid token usage" }
           : phase === "settlement" ? "Token accounting is temporarily unavailable" : "Upstream request failed");
     }
     else if (!res.destroyed) {

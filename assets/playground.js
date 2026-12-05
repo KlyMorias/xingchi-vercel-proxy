@@ -7,6 +7,13 @@
 
   const MODEL_IDS = Object.freeze(["gpt-6.1-sol", "gpt-6-astra", "gpt-6.2-sol", "gpt-6.2-astra"]);
   const MODEL_NAMES = Object.freeze({ "gpt-6.1-sol": "GPT 6.1 Sol", "gpt-6-astra": "GPT 6 Astra", "gpt-6.2-sol": "GPT 6.2 Sol", "gpt-6.2-astra": "GPT 6.2 Astra" });
+  const validModelId = (id) => typeof id === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/.test(id)
+    && !["__proto__", "constructor", "prototype", "default"].includes(id.toLowerCase());
+  function modelDisplayName(model) {
+    const supplied = typeof model.name === "string" ? model.name.replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 120) : "";
+    const name = supplied || (Object.hasOwn(MODEL_NAMES, model.id) ? MODEL_NAMES[model.id] : model.id);
+    return MODEL_IDS.includes(model.id) ? name.replace(/^gpt[\s-]+/i, "") : name;
+  }
   const localeTag = () => window.KlyI18n?.localeTag?.() || "tr-TR";
   const translate = (value) => typeof window === "object" ? (window.KlyI18n?.translate?.(value) ?? value) : value;
   const PROMPT_STARTERS = Object.freeze({
@@ -17,7 +24,8 @@
   const MAX_EVENT_LENGTH = 2_000_000;
   const MAX_RESPONSE_LENGTH = 8_000_000;
   const MAX_IMAGE_RESPONSE_LENGTH = 20 * 1024 * 1024;
-  const TIMEOUT_MS = 120_000;
+  // Allow the API's 300-second execution window plus time to deliver its response.
+  const IDLE_TIMEOUT_MS = 310_000;
   const keyPattern = /^kly_[A-Za-z0-9_-]{43}$/;
 
   function fail(message, code = "invalid_response") {
@@ -47,7 +55,7 @@
     if (typeof key !== "string" || !keyPattern.test(key)) {
       throw fail("Panelden oluşturduğun kişisel kly_ anahtarını kullan. Kaynak sağlayıcı anahtarını buraya girme.", "invalid_key");
     }
-    if (!MODEL_IDS.includes(model) || !offeredModels.includes(model)) {
+    if (!validModelId(model) || !Array.isArray(offeredModels) || !offeredModels.includes(model)) {
       throw fail("Katalogdan kullanılabilir bir model seç.", "invalid_model");
     }
     if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 8000) {
@@ -72,7 +80,7 @@
     if (!["low", "medium", "high"].includes(quality)) {
       throw fail("Geçerli bir görsel kalitesi seç.", "invalid_image_quality");
     }
-    return { model: "gpt-image-2", prompt: prompt.trim(), n: 1, size, quality, output_format: "webp", output_compression: 80, background: "opaque" };
+    return { model: "gpt-image-2.6-sunburst", prompt: prompt.trim(), n: 1, size, quality, output_format: "webp", output_compression: 80, background: "opaque" };
   }
 
   function parseImageResponse(value, status = 200) {
@@ -249,7 +257,7 @@
     } };
   }
 
-  async function readText(response, maximum = MAX_EVENT_LENGTH) {
+  async function readText(response, maximum = MAX_EVENT_LENGTH, onActivity) {
     if (!response.body?.getReader) {
       const text = await response.text();
       if (text.length > maximum) throw fail("API yanıtı çok büyük.", "response_too_large");
@@ -261,6 +269,7 @@
     try {
       while (true) {
         const { done, value } = await reader.read();
+        if (value?.byteLength) onActivity?.();
         text += done ? decoder.decode() : decoder.decode(value, { stream: true });
         if (text.length > maximum) throw fail("API yanıtı çok büyük.", "response_too_large");
         if (done) return text;
@@ -271,10 +280,10 @@
     }
   }
 
-  async function consumeResponse(response, { onUpdate = () => {}, signal } = {}) {
+  async function consumeResponse(response, { onUpdate = () => {}, onActivity, signal } = {}) {
     const accumulator = createResponseAccumulator();
     if (!(response.headers.get("content-type") || "").toLowerCase().includes("text/event-stream")) {
-      const raw = await readText(response, response.ok ? MAX_RESPONSE_LENGTH : 32_000);
+      const raw = await readText(response, response.ok ? MAX_RESPONSE_LENGTH : 32_000, onActivity);
       let value;
       try { value = JSON.parse(raw); }
       catch { throw response.ok ? fail("API geçerli bir JSON yanıtı döndürmedi.") : apiError(null, response.status); }
@@ -284,7 +293,7 @@
       return accumulator.finish();
     }
     if (!response.ok) {
-      const raw = await readText(response, 32_000);
+      const raw = await readText(response, 32_000, onActivity);
       let value;
       try { value = JSON.parse(raw); } catch { /* Use a safe HTTP error. */ }
       throw apiError(value, response.status);
@@ -304,6 +313,7 @@
         if (signal?.aborted) throw Object.assign(new Error("Aborted"), { name: "AbortError" });
         const { value, done } = await reader.read();
         if (done) { parser.end(); break; }
+        if (value.byteLength) onActivity?.();
         totalBytes += value.byteLength;
         if (totalBytes > MAX_RESPONSE_LENGTH) throw fail("API yanıtı çok büyük.", "response_too_large");
         parser.push(value);
@@ -362,6 +372,15 @@
     let statusKind = "idle";
     let errorMessage = "";
     const now = () => performance.now();
+    function resetIdleTimeout() {
+      clearTimeout(timeout);
+      if (controller.signal.aborted) return;
+      timeout = setTimeout(() => {
+        if (controller.signal.aborted) return;
+        abortReason = "timeout";
+        controller.abort();
+      }, IDLE_TIMEOUT_MS);
+    }
     function listen(node, event, listener) { node.addEventListener(event, listener); listeners.push(() => node.removeEventListener(event, listener)); }
     function status(label, kind = "idle") { statusMessage = label; statusKind = kind; ui.status.textContent = translate(label); ui.status.dataset.state = kind; }
     function renderMetrics() {
@@ -408,7 +427,7 @@
     function renderModeLabels() {
       const isImage = mode === "image";
       if (imageUi.formTitle) imageUi.formTitle.textContent = translate(isImage ? "Görsel oluştur" : "İstek oluştur");
-      if (imageUi.formNote) imageUi.formNote.textContent = translate(isImage ? "GPT Image 2 ile tek bir görsel üret." : "Kullanım, giriş ve çıkış tokenlarıyla hesaplanır.");
+      if (imageUi.formNote) imageUi.formNote.textContent = translate(isImage ? "GPT Image 2.6 ile tek bir görsel üret." : "Kullanım, giriş ve çıkış tokenlarıyla hesaplanır.");
       if (imageUi.sendLabel) imageUi.sendLabel.textContent = translate(isImage ? "Görsel oluştur" : "İstek gönder");
       if (imageUi.submitNote) imageUi.submitNote.textContent = translate(isImage ? "Görsel sağlayıcısı sunucuda güvenli biçimde çağrılır." : "İstekler aynı KlyAPI bağlantısından geçer.");
       imageUi.submitNote?.classList.toggle("playground-submit-note-image", isImage);
@@ -453,22 +472,23 @@
       const selected = models.find((model) => model.id === ui.model.value);
       const warning = selected?.availability === "balance_required";
       ui["model-note"].textContent = !models.length ? translate("Şu anda kullanılabilir metin modeli yok.")
-        : warning ? selected.note || translate("Son testte sağlayıcı bu model grubu için yetersiz bakiye bildirdi.")
+        : warning ? translate(selected.note || "Son testte sağlayıcı bu model grubu için yetersiz bakiye bildirdi.")
           : translate("Gönderdiğin her test, hesabının kullanım kotasından düşer.");
       ui["model-note"].classList.toggle("warning", Boolean(warning));
     }
     function setModels(offered = getModels()) {
       const selected = ui.model.value;
       const seen = new Set();
-      models = (Array.isArray(offered) ? offered : []).filter((model) => MODEL_IDS.includes(model?.id)
+      models = (Array.isArray(offered) ? offered : []).filter((model) => validModelId(model?.id)
         && !seen.has(model.id) && seen.add(model.id)).map((model) => ({ id: model.id,
+        name: modelDisplayName(model),
         availability: model.availability === "balance_required" ? "balance_required" : "configured",
         note: typeof model.note === "string" ? model.note.slice(0, 300) : "" }));
       ui.model.replaceChildren();
       for (const model of models) {
         const option = document.createElement("option");
         option.value = model.id;
-        option.textContent = MODEL_NAMES[model.id] + (model.availability === "balance_required" ? ` · ${translate("Bakiye gerekli")}` : "");
+        option.textContent = model.name + (model.availability === "balance_required" ? ` · ${translate("Bakiye gerekli")}` : "");
         option.dataset.noTranslate = "";
         ui.model.append(option);
       }
@@ -520,24 +540,26 @@
       controller = new AbortController(); abortReason = ""; output = ""; imageSource = ""; imageFormat = "webp";
       tokens = null; inputTokens = null; totalTokens = null; usageStatus = "pending"; firstToken = null; elapsed = 0; started = now();
       ui.empty.textContent = translate("Görsel hazırlanıyor…"); setBusy(true); status("Görsel hazırlanıyor…", "loading"); renderOutput();
-      ticker = setInterval(renderMetrics, 250); timeout = setTimeout(() => { abortReason = "timeout"; controller.abort(); }, TIMEOUT_MS);
+      ticker = setInterval(renderMetrics, 250);
+      resetIdleTimeout();
       let outcome = "error";
       try {
         const response = await fetch("/api/v1/images/generations", { method: "POST", credentials: "same-origin", cache: "no-store",
           headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(payload), signal: controller.signal });
-        const raw = await readText(response, response.ok ? MAX_IMAGE_RESPONSE_LENGTH : 32_000);
+        resetIdleTimeout();
+        const raw = await readText(response, response.ok ? MAX_IMAGE_RESPONSE_LENGTH : 32_000, resetIdleTimeout);
         let value; try { value = JSON.parse(raw); } catch { throw response.ok ? fail("API geçerli bir JSON görsel yanıtı döndürmedi.", "invalid_image_response") : apiError(null, response.status); }
         const result = parseImageResponse(value, response.status); imageSource = result.source; imageFormat = result.format;
         if (result.usage) { inputTokens = result.usage.inputTokens; tokens = result.usage.outputTokens; totalTokens = result.usage.totalTokens; usageStatus = "reported"; } else usageStatus = "unavailable";
         firstToken = now() - started; outcome = "completed"; status("Görsel hazır", "complete");
       } catch (error) {
-        if (controller.signal.aborted) { outcome = abortReason === "timeout" ? "timeout" : "cancelled"; status(abortReason === "timeout" ? "Zaman aşımı" : "Durduruldu", "warning"); if (abortReason === "timeout") showError("120 saniye içinde tamamlanamadı. Yeniden deneyebilirsin."); }
+        if (controller.signal.aborted) { outcome = abortReason === "timeout" ? "timeout" : "cancelled"; status(abortReason === "timeout" ? "Zaman aşımı" : "Durduruldu", "warning"); if (abortReason === "timeout") showError("Sunucudan uzun süre veri gelmedi. Yeniden deneyebilirsin."); }
         else { status("Görsel oluşturulamadı", "error"); showError(error.code ? error.message : "Görsel API bağlantısı kesildi veya kurulamadı."); }
       } finally {
         clearTimeout(timeout); clearInterval(ticker); elapsed = now() - started; setBusy(false); if (usageStatus === "pending") usageStatus = "unavailable";
         if (!imageSource) ui.empty.textContent = translate(outcome === "cancelled" ? "Görsel üretimi durduruldu." : outcome === "timeout" ? "Görsel üretimi zaman aşımına uğradı." : "Görsel alınamadı. Hata ayrıntısını kontrol et.");
         renderOutput();
-        try { onComplete({ status: outcome, model: "gpt-image-2", usageStatus, usage: usageStatus === "reported" ? { input_tokens: inputTokens, output_tokens: tokens, total_tokens: totalTokens } : null }); } catch { /* Keep visual output if dashboard refresh fails. */ }
+        try { onComplete({ status: outcome, model: "gpt-image-2.6-sunburst", usageStatus, usage: usageStatus === "reported" ? { input_tokens: inputTokens, output_tokens: tokens, total_tokens: totalTokens } : null }); } catch { /* Keep visual output if dashboard refresh fails. */ }
       }
     }
     async function run(event) {
@@ -567,13 +589,14 @@
       status("Bağlanıyor…", "loading");
       renderOutput();
       ticker = setInterval(renderMetrics, 250);
-      timeout = setTimeout(() => { abortReason = "timeout"; controller.abort(); }, TIMEOUT_MS);
+      resetIdleTimeout();
       let outcome = "error";
       try {
         const response = await fetch("/api/v1/responses", { method: "POST", credentials: "same-origin", cache: "no-store",
           headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", Accept: "text/event-stream" },
           body: JSON.stringify(payload), signal: controller.signal });
-        const result = await consumeResponse(response, { signal: controller.signal, onUpdate(snapshot) {
+        resetIdleTimeout();
+        const result = await consumeResponse(response, { signal: controller.signal, onActivity: resetIdleTimeout, onUpdate(snapshot) {
           if (snapshot.text && firstToken === null) firstToken = now() - started;
           output = snapshot.text;
           tokens = snapshot.outputTokens;
@@ -595,7 +618,7 @@
         if (controller.signal.aborted) {
           outcome = abortReason === "timeout" ? "timeout" : "cancelled";
           status(abortReason === "timeout" ? "Zaman aşımı" : "Durduruldu", "warning");
-          if (abortReason === "timeout") showError("120 saniye içinde tamamlanamadı. Görünen metin kısmi olabilir; daha kısa bir istemle yeniden deneyebilirsin.");
+          if (abortReason === "timeout") showError("Sunucudan uzun süre veri gelmedi. Görünen metin kısmi olabilir.");
         } else {
           status("İstek tamamlanamadı", "error");
           showError(error.code ? error.message : "API bağlantısı kesildi veya kurulamadı. Görünen metin kısmi olabilir.");
@@ -655,7 +678,7 @@
       renderModeLabels(); renderMetrics(); updateKeyNote(); updateModelNote(); status(statusMessage, statusKind);
       for (const option of ui.model.options) {
         const selected = models.find((model) => model.id === option.value);
-        if (selected) option.textContent = MODEL_NAMES[selected.id] + (selected.availability === "balance_required" ? ` · ${translate("Bakiye gerekli")}` : "");
+        if (selected) option.textContent = selected.name + (selected.availability === "balance_required" ? ` · ${translate("Bakiye gerekli")}` : "");
       }
       if (errorMessage && !ui.error.hidden) ui.error.textContent = translate(errorMessage).replaceAll("[anahtar gizlendi]", translate("[anahtar gizlendi]"));
     }, clearKey, clear: clearResult, dispose() {

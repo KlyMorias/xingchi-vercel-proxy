@@ -14,18 +14,19 @@ function createHandler(storage = stateStore) {
       return;
     }
     try {
-      const overrides = storage.isConfigured() ? (await storage.readState()).model_access : undefined;
-      const service = serviceInfo(overrides);
+      const state = storage.isConfigured() ? await storage.readState() : {};
+      const options = { registry: state.model_registry };
+      const service = serviceInfo(state.model_access, process.env, options);
       res.statusCode = 200;
       res.end(req.method === "HEAD" ? undefined : JSON.stringify({
         name: "KlyAPI", key_page: "/key", base_url: "https://klyapi.vercel.app/api/v1",
         ...service, authentication: "Bearer API_KEY",
         // Provider configuration and enabled model access reflect separate settings.
         provider_status_scope: "configuration",
-        image_generation_available: Boolean(process.env.FUJCLOUD_API_KEY?.trim()),
+        image_generation_available: Boolean(process.env.HEXIDE_API_KEY?.trim()),
         image_editing_available: false,
-        provider_status: availableModels().length ? "configured" : "unconfigured",
-        endpoints: ["/api/v1/models", "/api/v1/responses", "/api/v1/chat/completions", "/api/v1/messages", "/api/v1/images/generations"],
+        provider_status: availableModels(process.env, undefined, options).length ? "configured" : "unconfigured",
+        endpoints: ["/api/v1/models", "/api/v1/codex/models", "/api/v1/responses", "/api/v1/chat/completions", "/api/v1/messages", "/api/v1/images/generations"],
       }));
     } catch (cause) {
       if (req.method === "HEAD") {

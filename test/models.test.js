@@ -82,6 +82,7 @@ test("service and status catalogs update from server configuration without expos
     delete process.env.XINGCHI_SOL_API_KEY;
     delete process.env.XINGCHI_ASTRA_API_KEY;
     delete process.env.OMNIAI_API_KEY;
+    delete process.env.HEXIDE_API_KEY;
     delete process.env.FUJCLOUD_API_KEY;
     assert.equal(serviceInfo().generation_available, false);
     assert.deepEqual(serviceInfo().models, []);
@@ -104,10 +105,11 @@ test("service and status catalogs update from server configuration without expos
   } finally { process.env = original; }
 });
 
-test("public image status reports configuration only and never claims an upstream edit probe", async () => {
-  const original = { FUJCLOUD_API_KEY: process.env.FUJCLOUD_API_KEY, XINGCHI_SOL_API_KEY: process.env.XINGCHI_SOL_API_KEY };
+test("public image status uses only Hexide configuration and never claims an upstream edit probe", async () => {
+  const original = { HEXIDE_API_KEY: process.env.HEXIDE_API_KEY, FUJCLOUD_API_KEY: process.env.FUJCLOUD_API_KEY, XINGCHI_SOL_API_KEY: process.env.XINGCHI_SOL_API_KEY };
   try {
-    process.env.FUJCLOUD_API_KEY = "server-image-secret";
+    process.env.HEXIDE_API_KEY = "server-image-secret";
+    process.env.FUJCLOUD_API_KEY = "unused-legacy-image-secret";
     process.env.XINGCHI_SOL_API_KEY = "server-text-secret";
     const res = { statusCode: 0, headers: {}, setHeader(name, value) { this.headers[name] = value; }, end(body) { this.body = body; } };
     await status({ method: "GET" }, res);
@@ -116,6 +118,12 @@ test("public image status reports configuration only and never claims an upstrea
     assert.equal(data.image_editing_available, false);
     assert.equal(data.provider_status_scope, "configuration");
     assert.equal(data.provider_status, "configured");
-    assert.doesNotMatch(res.body, /server-image-secret|server-text-secret|"provider_status":"available"/);
+    assert.doesNotMatch(res.body, /server-image-secret|server-text-secret|unused-legacy-image-secret|HEXIDE_API_KEY|FUJCLOUD_API_KEY|"provider_status":"available"/);
+    delete process.env.HEXIDE_API_KEY;
+    await status({ method: "GET" }, res);
+    assert.equal(JSON.parse(res.body).image_generation_available, false, "the retired provider credential alone must not enable image generation");
+    process.env.HEXIDE_API_KEY = "   ";
+    await status({ method: "GET" }, res);
+    assert.equal(JSON.parse(res.body).image_generation_available, false, "blank Hexide credentials do not enable image generation");
   } finally { for (const [key, value] of Object.entries(original)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } }
 });

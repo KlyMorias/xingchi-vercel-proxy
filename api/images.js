@@ -3,8 +3,9 @@ const { readJsonBody } = require("../lib/request-body");
 const { normalizeTokenUsage } = require("../lib/token-usage");
 const { startKeepalive } = require("../lib/client-keepalive");
 
-const PROVIDER_URL = "https://ai.fujcloud.com/v1/images/generations";
-const MODEL = "gpt-image-2";
+const PROVIDER_URL = "https://gateway.hexide.fun/v1/images/generations";
+const MODEL = "gpt-image-2.6-sunburst";
+const LEGACY_MODEL = "gpt-image-2";
 const MAX_RESPONSE_BYTES = 20 * 1024 * 1024;
 const MAX_PROMPT_CHARS = 32000;
 const OUTPUT_ESTIMATE = 32768;
@@ -25,7 +26,7 @@ function personalCredential(req) {
 }
 function validateRequest(payload) {
   if (Object.keys(payload).some(field => !REQUEST_FIELDS.has(field))) throw failure(400, "invalid_request", "Unsupported image generation parameter.");
-  if (payload.model !== undefined && payload.model !== MODEL) throw failure(400, "invalid_model", "Only gpt-image-2 is supported for image generation.");
+  if (payload.model !== undefined && payload.model !== MODEL && payload.model !== LEGACY_MODEL) throw failure(400, "invalid_model", "Only gpt-image-2.6-sunburst is supported for image generation (gpt-image-2 remains a compatibility alias).");
   if (typeof payload.prompt !== "string" || !payload.prompt.trim() || payload.prompt.length > MAX_PROMPT_CHARS) throw failure(400, "invalid_prompt", "prompt must contain 1–32000 characters.");
   if (payload.n !== undefined && payload.n !== 1) throw failure(400, "invalid_request", "Only one image per request is supported.");
   if (payload.stream !== undefined && payload.stream !== false) throw failure(400, "unsupported_stream", "Image generation returns a complete JSON response; streaming is not supported.");
@@ -41,7 +42,7 @@ function validateRequest(payload) {
   if (payload.background === "transparent" && payload.output_format === "jpeg") throw failure(400, "invalid_request", "Transparent images require png or webp output.");
   // Build a fresh allowlisted body. Caller headers, URLs and credentials never
   // reach the image provider, and the text model is not called for generation.
-  const body = { model: MODEL, prompt: payload.prompt, n: 1 };
+  const body = { model: MODEL, prompt: payload.prompt, n: 1, response_format: "b64_json" };
   for (const name of ["size", "quality", "background", "output_format", "output_compression", "moderation"]) if (payload[name] !== undefined) body[name] = payload[name];
   return body;
 }
@@ -104,7 +105,7 @@ function createHandler(store = keyStore, { bodyLimits, timeoutMs = 280000, keepa
     const personalToken = personalCredential(req);
     if (!personalToken) { sendError(res, 401, "unauthorized", "Unauthorized."); return; }
     if (!store.isConfigured()) { sendError(res, 503, "storage_unavailable", "Key service is not configured."); return; }
-    const providerKey = process.env.FUJCLOUD_API_KEY?.trim();
+    const providerKey = process.env.HEXIDE_API_KEY?.trim();
     if (!providerKey) { sendError(res, 503, "images_not_configured", "Image generation is not configured."); return; }
     if (!(req.headers["content-type"] || "").toLowerCase().startsWith("application/json")) { sendError(res, 415, "invalid_content_type", "Content-Type must be application/json."); return; }
     let payload;
@@ -150,12 +151,19 @@ function createHandler(store = keyStore, { bodyLimits, timeoutMs = 280000, keepa
       if (!upstream.ok) {
         try { const rejected = await boundedJson(upstream, Math.min(maxResponseBytes, 65536)); terminalUsage = normalizeTokenUsage(rejected.usage); } catch { /* Error diagnostics are never forwarded or persisted. */ }
         const clientStatus = upstream.status >= 400 && upstream.status <= 599 ? upstream.status : 502;
-        const details = { http_status: res.headersSent ? res.statusCode : clientStatus, error_code: "image_provider_http_error" };
+        const code = upstream.status === 429 ? "image_provider_rate_limited"
+          : upstream.status === 401 || upstream.status === 403 ? "image_provider_access_denied" : "image_provider_http_error";
+        const message = code === "image_provider_rate_limited" ? "Image provider rate limit reached. Wait before trying again."
+          : code === "image_provider_access_denied" ? "Image provider access was denied. Contact the service administrator."
+          : "Image provider could not complete the request.";
+        const details = { http_status: res.headersSent ? res.statusCode : clientStatus, error_code: code };
         phase = "accounting";
         if (!terminalUsage && REJECTED_STATUSES.has(upstream.status)) { await store.release(reservation, activity("error", { usage_status: "not_started", ...details })); accounted = true; }
         else await account("error", details);
         keepalive?.stop();
-        sendError(res, clientStatus, "image_provider_http_error", "Image provider could not complete the request."); return;
+        const retryAfter = upstream.headers.get("retry-after");
+        if (upstream.status === 429 && !res.headersSent && /^\d{1,9}$/.test(retryAfter || "")) res.setHeader("retry-after", String(Number(retryAfter)));
+        sendError(res, clientStatus, code, message); return;
       }
       phase = "response";
       const raw = await boundedJson(upstream, maxResponseBytes);

@@ -3,11 +3,13 @@ const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
 const { gzipSync, zstdCompressSync } = require("node:zlib");
 const { MAX_DECODED_BYTES } = require("../lib/request-body");
-const { modelCatalog } = require("../lib/models");
+const { modelCatalog, modelDefinition } = require("../lib/models");
 
 const proxyModule = require("../api/proxy.js");
 const handler = proxyModule.createHandler({ isConfigured: () => true,
-  reserve: async (_token, { consumeDaily, request }) => request?.modelConfigured === false
+  reserve: async (_token, { consumeDaily, request }) => request?.model && !modelDefinition(request.model)
+    ? { ok: false, status: 400, message: "Requested model is not available" }
+    : request?.modelConfigured === false
     ? { ok: false, status: 503, message: "Requested model credentials are not configured" }
     : { ok: true, reservation: null, catalog: consumeDaily ? undefined : modelCatalog() },
   release: async () => {} });
@@ -534,8 +536,9 @@ test("unknown, malformed and unconfigured model selections never call or spend t
   global.fetch = async () => { calls++; throw new Error("must not call provider"); };
   const dispatch = handler.createHandler({ isConfigured: () => true, reserve: async (_token, { request }) => {
     reservations++;
-    assert.equal(request.model, "gpt-6-astra");
     assert.equal(request.modelConfigured, false);
+    if (request.model === "gpt-6.1-astra") return { ok: false, status: 400, message: "Requested model is not available" };
+    assert.equal(request.model, "gpt-6-astra");
     return { ok: false, status: 503, message: "Requested model credentials are not configured" };
   } });
   for (const model of ["gpt-6-astra", "gpt-6.1-astra", "__proto__", null, false, "", ["gpt-6.1-sol"], { id: "gpt-6.1-sol" }]) {
@@ -546,7 +549,7 @@ test("unknown, malformed and unconfigured model selections never call or spend t
     assert.equal(res.body.includes("fallback-sol-secret"), false);
   }
   assert.equal(calls, 0);
-  assert.equal(reservations, 1);
+  assert.equal(reservations, 2);
 });
 
 test("local model discovery still rejects an invalid or exhausted API key", async () => {

@@ -7,9 +7,10 @@ const { queryHistory } = require("../lib/request-history");
 
 const originalFetch = global.fetch;
 const originalEnv = { ...process.env };
+const MODEL = "gpt-image-2.6-sunburst";
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z1SAAAAAASUVORK5CYII=";
 const USAGE = { input_tokens: 17, output_tokens: 11, total_tokens: 28 };
-test.beforeEach(() => { process.env.FUJCLOUD_API_KEY = "test-image-provider-secret"; delete process.env.XINGCHI_SOL_API_KEY; delete process.env.XINGCHI_API_KEY; });
+test.beforeEach(() => { process.env.HEXIDE_API_KEY = "test-image-provider-secret"; process.env.FUJCLOUD_API_KEY = "unused-legacy-image-secret"; delete process.env.XINGCHI_SOL_API_KEY; delete process.env.XINGCHI_API_KEY; });
 test.afterEach(() => { global.fetch = originalFetch; process.env = { ...originalEnv }; });
 function fixture() {
   const state = { version: 1, users: { a: { id: "user-a", username: "Demo", enabled: true, requests_per_minute: 100 },
@@ -23,7 +24,7 @@ function fixture() {
 function request(key, extra = {}, options = {}) {
   const req = Object.assign(new EventEmitter(), { method: "POST", query: { path: "generations" },
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json", "x-codex-image-turn-id": "client-turn-id", ...options.headers },
-    async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify({ model: "gpt-image-2", prompt: "PRIVATE prompt: a cat flying in an airplane", background: "opaque", quality: "auto", size: "auto", ...extra })); } });
+    async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify({ model: MODEL, prompt: "PRIVATE prompt: a cat flying in an airplane", background: "opaque", quality: "auto", size: "auto", ...extra })); } });
   return Object.assign(req, options, { headers: { ...req.headers, ...options.headers } });
 }
 function sink() {
@@ -42,12 +43,12 @@ test("native Codex Images API payload reaches only the fixed image provider with
   const f = fixture(), created = await f.store.createKey("user-a", "Codex"), before = f.writes();
   let calls = 0;
   global.fetch = async (url, init) => {
-    calls++; assert.equal(url, "https://ai.fujcloud.com/v1/images/generations");
+    calls++; assert.equal(url, "https://gateway.hexide.fun/v1/images/generations");
     assert.equal(init.method, "POST"); assert.equal(init.redirect, "manual");
     assert.equal(init.headers.authorization, "Bearer test-image-provider-secret");
     assert.equal(JSON.stringify(init.headers).includes(created.api_key), false);
     assert.equal(init.headers["x-codex-image-turn-id"], undefined);
-    assert.deepEqual(JSON.parse(init.body), { model: "gpt-image-2", prompt: "PRIVATE prompt: a cat flying in an airplane", n: 1, background: "opaque", quality: "auto", size: "auto" });
+    assert.deepEqual(JSON.parse(init.body), { model: MODEL, prompt: "PRIVATE prompt: a cat flying in an airplane", n: 1, response_format: "b64_json", background: "opaque", quality: "auto", size: "auto" });
     return providerResponse();
   };
   const res = await dispatch(f, created.api_key);
@@ -60,12 +61,26 @@ test("native Codex Images API payload reaches only the fixed image provider with
   assert.equal(JSON.stringify(f.state).includes("test-image-provider-secret"), false);
 });
 
+test("legacy and omitted image model names use the canonical Hexide model in generation and history", async () => {
+  for (const model of ["gpt-image-2", undefined]) {
+    const f = fixture(), created = await f.store.createKey("user-a", "Codex"); let calls = 0;
+    global.fetch = async (_url, init) => {
+      calls++; const body = JSON.parse(init.body);
+      assert.equal(body.model, MODEL); assert.equal(body.response_format, "b64_json");
+      return providerResponse();
+    };
+    const res = await dispatch(f, created.api_key, { model });
+    assert.equal(res.statusCode, 200); assert.equal(calls, 1);
+    assert.equal(queryHistory(f.state, "user-a").items[0].model, MODEL);
+  }
+});
+
 test("image usage is attributed to the selected project and appears as private metadata in request history", async () => {
   const f = fixture(), first = await f.store.createKey("user-a", "Web"), second = await f.store.createKey("user-a", "Codex");
   global.fetch = async () => providerResponse();
   await dispatch(f, second.api_key);
   const rows = queryHistory(f.state, "user-a").items;
-  assert.equal(rows.length, 1); assert.equal(rows[0].endpoint, "v1/images/generations"); assert.equal(rows[0].model, "gpt-image-2");
+  assert.equal(rows.length, 1); assert.equal(rows[0].endpoint, "v1/images/generations"); assert.equal(rows[0].model, MODEL);
   assert.equal(rows[0].key_id, second.key.id); assert.equal(rows[0].status, "success"); assert.equal(rows[0].total_tokens, 28);
   assert.equal(queryHistory(f.state, "user-b").items.length, 0);
   assert.equal(JSON.stringify(rows).includes(second.api_key), false); assert.equal(JSON.stringify(rows).includes(PNG), false);
@@ -96,7 +111,8 @@ test("invalid credentials, unavailable setup, wrong routes and OPTIONS never inv
     const res = sink(); await handler(req, res); assert.ok([401, 404].includes(res.statusCode));
   }
   const options = sink(); await handler(request(created.api_key, {}, { method: "OPTIONS" }), options); assert.equal(options.statusCode, 204);
-  delete process.env.FUJCLOUD_API_KEY;
+  delete process.env.HEXIDE_API_KEY;
+  assert.ok(process.env.FUJCLOUD_API_KEY, "the retired provider credential alone must not enable image generation");
   const unconfigured = sink(); await handler(request(created.api_key), unconfigured); assert.equal(unconfigured.statusCode, 503);
   assert.equal(calls, 0);
 });
@@ -104,7 +120,7 @@ test("invalid credentials, unavailable setup, wrong routes and OPTIONS never inv
 test("unsupported inputs are rejected before quota reservation or provider dispatch", async () => {
   const f = fixture(), created = await f.store.createKey("user-a", "Codex"), before = f.writes();
   global.fetch = async () => assert.fail("Must validate before invoking provider");
-  for (const extra of [{ prompt: "" }, { prompt: "  " }, { prompt: 1 }, { prompt: "X".repeat(32001) }, { model: "gpt-6.1-sol" },
+  for (const extra of [{ prompt: "" }, { prompt: "  " }, { prompt: 1 }, { prompt: "X".repeat(32001) }, { model: "gpt-6.1-sol" }, { model: "gpt-image-2.6-flare" },
     { n: 2 }, { n: "1" }, { stream: true }, { quality: "max" }, { size: "100000x100000" }, { size: "12x12" }, { size: "1024x2048/evil" },
     { size: "1024x9999" }, { background: "transparent", output_format: "jpeg" }, { output_compression: 101 }, { output_compression: 0.5 },
     { response_format: "url" }, { url: "http://127.0.0.1/secrets" }, { model: "https://attacker.invalid" }, { api_key: "caller-supplied" }]) {
@@ -118,7 +134,7 @@ test("safe optional image parameters are forwarded without client authorization 
   const f = fixture(), created = await f.store.createKey("user-a", "Codex");
   global.fetch = async (_url, init) => {
     const body = JSON.parse(init.body); assert.equal(body.output_format, "webp"); assert.equal(body.output_compression, 75);
-    assert.equal(body.moderation, "auto"); assert.equal(body.response_format, undefined); assert.equal(body.stream, undefined);
+    assert.equal(body.moderation, "auto"); assert.equal(body.response_format, "b64_json"); assert.equal(body.stream, undefined);
     assert.equal(body.n, 1); return providerResponse();
   };
   const res = await dispatch(f, created.api_key, { n: 1, stream: false, response_format: "b64_json", output_format: "webp", output_compression: 75, moderation: "auto" });
@@ -134,16 +150,67 @@ test("definite provider denial releases the estimate while server/network failur
     assert.equal(res.body.includes("PRIVATE"), false); assert.equal(f.writes() - before, 2);
     const row = queryHistory(f.state, "user-a").items[0]; assert.equal(row.status, "error"); assert.equal(row.total_tokens, null);
     assert.equal(row.usage_status, typeof scenario === "number" && scenario < 500 && scenario !== 307 ? "not_started" : "unavailable");
+    const expectedCode = scenario === 429 ? "image_provider_rate_limited"
+      : scenario === 401 || scenario === 403 ? "image_provider_access_denied"
+      : scenario === "network" ? "image_provider_unavailable" : "image_provider_http_error";
+    assert.equal(JSON.parse(res.body).error.code, expectedCode); assert.equal(row.error_code, expectedCode);
+    if (scenario === 429) assert.equal(JSON.parse(res.body).error.message, "Image provider rate limit reached. Wait before trying again.");
+    if (scenario === 401 || scenario === 403) assert.equal(JSON.parse(res.body).error.message, "Image provider access was denied. Contact the service administrator.");
+    assert.equal(res.body.includes(created.api_key), false); assert.equal(res.body.includes("test-image-provider-secret"), false);
   }
 });
 
-test("real provider-reported use on an HTTP failure remains charged and recorded as a failure", async () => {
-  for (const status of [403, 503]) {
-    const f = fixture(), created = await f.store.createKey("user-a", "Codex");
-    global.fetch = async () => new Response(JSON.stringify({ error: { message: "PRIVATE diagnostic" }, usage: USAGE }), { status, headers: { "content-type": "application/json" } });
+test("only bounded decimal Retry-After values from provider 429 responses are forwarded", async () => {
+  const cases = [
+    [429, "120", "120"], [429, "0003", "3"], [429, "0", "0"], [429, "999999999", "999999999"],
+    ...[undefined, "", "-1", "+1", "1.5", "1e2", "1000000000", "Wed, 09 Dec 2026 12:00:00 GMT", "1, 2", "PRIVATE diagnostic"].map(value => [429, value, undefined]),
+    ...[400, 401, 403, 503].map(status => [status, "120", undefined]),
+  ];
+  for (const [status, retryAfter, expected] of cases) {
+    const f = fixture(), created = await f.store.createKey("user-a", "Codex"), before = f.writes(); let calls = 0;
+    global.fetch = async () => {
+      calls++;
+      return new Response('{"error":"PRIVATE provider diagnostic"}', { status,
+        headers: { "content-type": "application/json", ...(retryAfter === undefined ? {} : { "retry-after": retryAfter }) } });
+    };
     const res = await dispatch(f, created.api_key);
-    assert.equal(res.statusCode, status); assert.equal(res.body.includes("PRIVATE"), false);
+    assert.equal(res.statusCode, status); assert.equal(res.headers["retry-after"], expected, `${status}: ${retryAfter}`);
+    assert.equal(calls, 1); assert.equal(f.writes() - before, 2); assert.equal(res.body.includes("PRIVATE"), false);
+    const row = queryHistory(f.state, "user-a").items[0];
+    assert.equal(row.status, "error"); assert.equal(row.usage_status, status === 503 ? "unavailable" : "not_started");
+    assert.equal((await f.store.getAccountInfo("user-a")).usage.total_tokens_today, 0);
+  }
+});
+
+test("provider throttling after keepalive does not write sent headers or lose its error code", async () => {
+  const f = fixture(), created = await f.store.createKey("user-a", "Codex"), before = f.writes(), res = sink(); let calls = 0, written;
+  const flushed = new Promise(resolve => { written = resolve; });
+  const setHeader = res.setHeader.bind(res), write = res.write.bind(res);
+  res.setHeader = (name, value) => { assert.equal(Boolean(res.headersSent), false, `Cannot set ${name} after keepalive`); setHeader(name, value); };
+  res.write = chunk => { const result = write(chunk); written(); return result; };
+  global.fetch = async () => {
+    calls++; await flushed;
+    return new Response('{"error":"PRIVATE provider diagnostic"}', { status: 429, headers: { "content-type": "application/json", "retry-after": "120" } });
+  };
+  await assert.doesNotReject(createHandler(f.store, { keepaliveIntervalMs: 1, timeoutMs: 1000 })(request(created.api_key), res));
+  assert.equal(res.headersSent, true); assert.equal(res.headers["retry-after"], undefined); assert.equal(res.statusCode, 200);
+  const error = JSON.parse(res.body).error;
+  assert.equal(error.code, "image_provider_rate_limited"); assert.equal(error.message, "Image provider rate limit reached. Wait before trying again.");
+  assert.equal(calls, 1); assert.equal(f.writes() - before, 2); assert.equal(res.body.includes("PRIVATE"), false);
+  const row = queryHistory(f.state, "user-a").items[0];
+  assert.equal(row.error_code, error.code); assert.equal(row.usage_status, "not_started"); assert.equal(row.http_status, 200);
+});
+
+test("real provider-reported use on an HTTP failure remains charged and recorded as a failure", async () => {
+  for (const status of [401, 403, 429, 503]) {
+    const f = fixture(), created = await f.store.createKey("user-a", "Codex");
+    let calls = 0;
+    global.fetch = async () => { calls++; return new Response(JSON.stringify({ error: { message: "PRIVATE diagnostic" }, usage: USAGE }), { status, headers: { "content-type": "application/json" } }); };
+    const res = await dispatch(f, created.api_key);
+    assert.equal(res.statusCode, status); assert.equal(res.body.includes("PRIVATE"), false); assert.equal(calls, 1);
     const row = queryHistory(f.state, "user-a").items[0]; assert.equal(row.status, "error"); assert.equal(row.total_tokens, 28); assert.equal(row.usage_status, "verified");
+    assert.equal(row.error_code, status === 429 ? "image_provider_rate_limited" : status === 503 ? "image_provider_http_error" : "image_provider_access_denied");
+    assert.equal((await f.store.getAccountInfo("user-a")).usage.total_tokens_today, 28);
   }
 });
 
@@ -191,6 +258,7 @@ test("shared account rate admission rejects image generation before provider dis
   const admitted = await f.store.reserve(other.api_key, { estimatedTokens: 1 }); await f.store.release(admitted.reservation);
   global.fetch = async () => assert.fail("Shared rate limit must reject before image call");
   const res = await dispatch(f, created.api_key); assert.equal(res.statusCode, 429); assert.ok(Number(res.headers["retry-after"]) > 0);
+  assert.equal(JSON.parse(res.body).error.code, "image_admission_denied");
 });
 
 test("lost settlement acknowledgement retries only the same usage ticket and returns the image once", async () => {

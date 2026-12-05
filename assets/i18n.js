@@ -14,7 +14,7 @@
     ["Gitmek istediğin bölümü ara", "Search sections"], ["Bir bölüme git…", "Go to a section…"], ["↑ ↓ Seç", "↑ ↓ Select"], ["↵ Aç", "↵ Open"],
     ["ÇALIŞMA ALANIN", "Your workspace"], ["Bağlantın yükleniyor", "Loading your connection"], ["Proje anahtarların", "Your project keys"],
     ["Anahtarlarım", "My keys"], ["Base URL", "Base URL"], ["Modeli dene", "Try a model"],
-    ["FİKİRDEN ÜRETİME", "From idea to output"], ["KLYAPI / ROUTED FOR IDEAS", "KlyAPI / routed for ideas"],
+    ["FİKİRDEN ÜRETİME", "From idea to output"], ["KLYAPI / FİKİRLER İÇİN", "KlyAPI / routed for ideas"],
     ["Fikir sende.", "Your idea."], ["Üretim burada.", "Made here."],
     ["Modellerini bağla, ilk isteğini gönder.", "Connect a model and send your first request."],
     ["Bir sonraki fikrine buradan başla.", "Start your next idea here."], ["Jonny James / Unsplash", "Jonny James / Unsplash"],
@@ -82,7 +82,7 @@
     ["Saklama bilgisi yükleniyor…", "Loading retention details…"], ["Daha fazla göster", "Show more"], ["MODEL KATALOĞU", "Model catalog"],
     ["Hesabında şu anda kullanılabilen model ve bağlantı bilgileri.", "Models and connection details currently available to your account."], ["Hesabında şu anda kullanılabilen modeller, API yolları ve özellik kapsamı.", "Models, API routes and capability coverage currently available to your account."], ["Model kataloğu yükleniyor…", "Loading model catalog…"],
     ["API yolları", "API routes"], ["Metin", "Text"], ["Görsel üretimi", "Image generation"], ["Görsel düzenleme", "Image editing"],
-    ["Responses · Chat Completions · Messages", "Responses · Chat Completions · Messages"], ["GPT Image 2 · ayrı araç", "GPT Image 2 · separate tool"], ["Şu an desteklenmiyor", "Not currently supported"],
+    ["Responses · Chat Completions · Messages", "Responses · Chat Completions · Messages"], ["GPT Image 2.6 · ayrı araç", "GPT Image 2.6 · separate tool"], ["Şu an desteklenmiyor", "Not currently supported"],
     ["Oluşturduğun KlyAPI anahtarı ayar dosyasına otomatik eklenir. Dosya kişisel anahtarını içerir; paylaşma.", "Your new KlyAPI key is added to the settings automatically. The file contains your personal key; do not share it."],
     ["Ayar örneğinde YOUR_KLYAPI_API_KEY yer alır. Oluşturduğun yeni KlyAPI anahtarı otomatik eklenir.", "The example uses YOUR_KLYAPI_API_KEY. A newly created KlyAPI key is added automatically."],
     ["Ayar dosyası indirilemedi. JSON’u kopyalayıp settings.json dosyana elle birleştirebilirsin.", "Could not download the settings file. Copy the JSON and merge it into settings.json manually."],
@@ -97,6 +97,7 @@
     ["KURULUM REHBERİ", "Setup guide"], ["Bağlantı kurulumu", "Connect your app"], ["Anahtarını Codex’te veya kendi uygulamanda kullan.", "Use your key with Codex or your own app."],
     ["API / v1", "API / v1"], ["Bağlamak istediğin model", "Model to connect"], ["Seçimin yapılandırma dosyasına ve istek örneklerine uygulanır.", "Your selection updates the config file and request examples."],
     ["Seçili:", "Selected:"], ["CODEX DESKTOP & CLI", "Codex desktop & CLI"],
+    ["Codex’in model seçicisinde hesabına açık metin modelleri görünür. Önceki ayarlarında model_catalog_json satırı varsa kaldır. Codex bu ayarları tanımıyorsa canlı listeyi kullanmak için güncelle.", "The Codex model picker shows the text models available to your account. Remove any model_catalog_json line from your previous settings. If Codex does not recognize these settings, update it to use the live catalog."],
     ["KlyAPI metin modellerini ve", "Add KlyAPI text models and the"], ["görsel aracını Codex’in kullanıcı düzeyindeki", "image tool to your user-level"],
     ["dosyasına ekle. Yeni oluşturduğun anahtar aşağıdaki kod bloğuna otomatik eklenir.", "config. Your new key is added to the example below."],
     ["Yapılandırmayı aç", "Open the configuration"], ["Aşağıdaki konumdan kendi", "Open your"], ["dosyanı aç; proje ayarlarını kullanma.", "file from the location below. Do not use project settings."],
@@ -199,7 +200,7 @@
     ["Tüm modeller", "All models"], ["Tüm projeler", "All projects"], ["Saatler cihazının yerel saatinde", "Times are shown in your device’s local timezone"],
     ["Model yanıtı bekleniyor…", "Waiting for model response…"], ["Görsel hazırlanıyor…", "Preparing image…"], ["Görsel üretimi durduruldu.", "Image generation stopped."],
     ["Görsel üretimi zaman aşımına uğradı.", "Image generation timed out."], ["Görsel alınamadı. Hata ayrıntısını kontrol et.", "Could not get the image. Check the error details."],
-    ["Sağlayıcı görünür bir metin döndürmedi.", "The provider returned no visible text."], ["Görsel oluştur", "Generate image"], ["GPT Image 2 ile tek bir görsel üret.", "Generate a single image with GPT Image 2."],
+    ["Sağlayıcı görünür bir metin döndürmedi.", "The provider returned no visible text."], ["Görsel oluştur", "Generate image"], ["GPT Image 2.6 ile tek bir görsel üret.", "Generate a single image with GPT Image 2.6."],
     ["Görsel sağlayıcısı sunucuda güvenli biçimde çağrılır.", "The image provider is called securely from the server."], ["Üretilen görsel", "Generated image"],
     ["İlk görsel", "First image"], ["Bir fikirle başla", "Start with an idea"], ["Bir mesajla başla", "Start with a message"],
     ["Bir fikir, bir soru, bir başlangıç…", "An idea, a question, a starting point…"],
@@ -236,6 +237,30 @@
     ["Yanıt süreleri ve araç desteği sağlayıcıya bağlıdır.", "Response times and tool support depend on the provider."],
     ["Şu anda yapılandırılmış model bulunmuyor.", "No models are configured right now."], ["API kataloğu", "API catalog"],
     ["Model erişimi", "Model access"],
+    ["Model yönetimi", "Model management"], ["Model ekle", "Add model"], ["Modeli düzenle", "Edit model"],
+    ["Yalnızca yöneticiler sağlayıcı ayarlarını ve modelleri yönetebilir.", "Only administrators can manage provider settings and models."],
+    ["Model yapılandırması alınıyor…", "Loading model configuration…"], ["Model kaydediliyor…", "Saving model…"], ["Model siliniyor…", "Deleting model…"],
+    ["Model yapılandırması alınamadı. Tekrar dene.", "Could not load model configuration. Try again."],
+    ["Model kaydedilemedi. Alanları kontrol edip tekrar dene.", "Could not save the model. Check the fields and try again."],
+    ["Model silinemedi. Yenileyip tekrar dene.", "Could not delete the model. Refresh and try again."],
+    ["Model eklendi.", "Model added."], ["Model güncellendi.", "Model updated."], ["Model silindi.", "Model deleted."], ["Henüz model yok.", "No models yet."],
+    ["Düzenle", "Edit"], ["Sil", "Delete"], ["{{model}} modelini düzenle", "Edit {{model}}"], ["{{model}} modelini sil", "Delete {{model}}"],
+    ["{{model}} modelini kalıcı olarak silmek istiyor musun?", "Permanently delete {{model}}?"], ["Yerleşik", "Built-in"], ["Özel", "Custom"],
+    ["Owner anahtarı tanımlı", "Owner key configured"], ["Owner anahtarı eksik", "Owner key missing"],
+    ["User anahtarı tanımlı", "User key configured"], ["User anahtarı eksik", "User key missing"],
+    ["Tanımlı; boş bırakırsan korunur.", "Configured; leave blank to keep it."], ["Henüz tanımlı değil.", "Not configured yet."],
+    ["Model alanlarını kontrol et.", "Check the model fields."], ["Anahtarı aynı anda değiştirip silemezsin.", "You can't replace and remove the same key."],
+    ["Sağlayıcı anahtarı geçersiz.", "Invalid provider key."],
+    ["Model kimliği", "Model ID"], ["İsteklerde kullanılacak benzersiz model kimliği.", "Unique model ID to use in requests."], ["Görünen ad", "Display name"],
+    ["Sağlayıcı Base URL", "Provider base URL"], ["Sağlayıcı model kimliği", "Provider model ID"],
+    ["HTTPS ve Responses uyumlu bir sağlayıcı kullan. Base URL değişirse iki rolün eski anahtarları temizlenir; kullanacağın yeni anahtarları aynı kayıtta gir.", "Use an HTTPS provider compatible with Responses. Changing the base URL removes both roles' old keys; enter the replacement keys in the same save."],
+    ["Owner sağlayıcı API anahtarı", "Owner provider API key"], ["Owner anahtarını kaldır", "Remove Owner key"],
+    ["User sağlayıcı API anahtarı", "User provider API key"], ["User anahtarını kaldır", "Remove User key"],
+    ["Anahtarlar ayrı saklanır ve tekrar gösterilmez. Base URL aynı kaldığında boş alan mevcut anahtarı korur.", "Keys are stored separately and never displayed again. Leave a key blank to keep it when the base URL is unchanged."],
+    ["Kimlik doğrulama", "Authentication"], ["Bağlam penceresi (token)", "Context window (tokens)"],
+    ["Desteklenen reasoning seviyeleri", "Supported reasoning levels"],
+    ["Virgülle ayır. Yalnızca sağlayıcının desteklediği seviyeleri gir; destek yoksa boş bırak.", "Separate with commas. Enter only levels supported by the provider; leave blank if unsupported."],
+    ["Görsel girdisi destekleniyor", "Image input supported"], ["Modeli kaydet", "Save model"],
     ["Buradaki değişiklikler tüm kullanıcıların ve API anahtarlarının yeni isteklerine uygulanır.", "These changes apply to new requests from all users and API keys."],
     ["Model erişimi alınıyor…", "Loading model access…"], ["Model erişimi kaydediliyor…", "Saving model access…"],
     ["Model erişimi güncellendi.", "Model access updated."],
@@ -263,8 +288,8 @@
     ["Hesap ve kota yönetimi", "Account and quota management"], ["Kopyalanamadı. Yanıt metnini elle seçebilirsin.", "Could not copy. You can select the response text manually."],
     ["Yanıt kopyalandı", "Response copied"], ["Görsel hazır", "Image ready"], ["Görsel oluşturulamadı", "Could not generate the image"],
     ["Görsel API bağlantısı kesildi veya kurulamadı.", "The image API connection was interrupted or could not be established."],
-    ["120 saniye içinde tamamlanamadı. Yeniden deneyebilirsin.", "The request did not finish within 120 seconds. Try again."],
-    ["120 saniye içinde tamamlanamadı. Görünen metin kısmi olabilir; daha kısa bir istemle yeniden deneyebilirsin.", "The request did not finish within 120 seconds. The visible text may be incomplete; try again with a shorter prompt."],
+    ["Sunucudan uzun süre veri gelmedi. Yeniden deneyebilirsin.", "The connection timed out while waiting for data. Try again."],
+    ["Sunucudan uzun süre veri gelmedi. Görünen metin kısmi olabilir.", "The connection timed out while waiting for data. The visible text may be incomplete."],
     ["API akışı geçerli UTF-8 içermiyor.", "The API stream contains invalid UTF-8."], ["API akışı yarım bir UTF-8 karakteriyle kesildi.", "The API stream ended in the middle of a UTF-8 character."],
     ["API akışında geçersiz bir olay alındı.", "The API stream returned an invalid event."], ["API metin olayı geçersiz.", "The API text event is invalid."],
     ["API olayı görüntülenemeyecek kadar büyük.", "The API event is too large to display."], ["API yanıtı geçerli bir tamamlanma olayı içermiyor.", "The API response does not contain a valid completion event."],
@@ -311,7 +336,7 @@
     ["İşlem tamamlanamadı. Biraz sonra yeniden dene.", "The action could not be completed. Try again shortly."],
     ["Sunucu yanıtı gecikti. Yeniden deneyebilirsin.", "The server response was delayed. You can try again."],
     ["Sunucudan geçerli bir yanıt alınamadı. Biraz sonra yeniden dene.", "The server did not return a valid response. Try again shortly."],
-    ["Panelden oluşturduğun kişisel kly_ anahtarını kullan. Kaynak sağlayıcı anahtarını buraya gir.", "Use the personal kly_ key you created in the dashboard. Do not enter your provider key here."],
+    ["Panelden oluşturduğun kişisel kly_ anahtarını kullan. Kaynak sağlayıcı anahtarını buraya girme.", "Use the personal kly_ key you created in the dashboard. Do not enter your provider key here."],
     ["Yanıt görüntülenemeyecek kadar büyük.", "The response is too large to display."],
     ["Yeni oluşturduğun kişisel anahtar bu oturumda otomatik kullanılabilir.", "Your newly created personal key is available automatically in this session."],
     ["Tam anahtarın tekrar gösterilmez; kaydettiğin kişisel kly_ anahtarını gir.", "The full key cannot be shown again; enter the personal kly_ key you saved."],
@@ -358,6 +383,14 @@
     ["Anahtar servisi şu anda kullanılamıyor.", "The key service is temporarily unavailable."], ["Hesap servisine şu anda ulaşılamıyor. Lütfen tekrar deneyin.", "The account service is temporarily unavailable. Please try again."],
     ["Son üretim testinde sağlayıcı bu model grubu için yetersiz bakiye bildirdi. Bakiye eklendikten sonra yeniden deneyebilirsin.", "In the latest generation test, the provider reported insufficient balance for this model family. Try again after adding balance."],
     ["Şu anda kullanılabilir model yapılandırılmamış.", "No models are configured as available right now."],
+    ["Anahtarını şimdi kopyalayıp kaydet. Sayfadan ayrılınca tamamı tekrar gösterilmez.", "Copy and save your key now. You can only view the full key on this page."],
+    ["API anahtarın kopyalandı", "Your API key was copied"], ["Adını düzenle", "Edit name"], ["yeni", "new"],
+    ["Model erişimi verisi geçersiz.", "Invalid model access data."], ["Oturum değişti.", "The session changed."],
+    ["Hız sınırı", "Rate limit"], ["Saatlik kota", "Hourly quota"], ["Yöntem desteklenmiyor.", "This method is not supported."],
+    ["Geçersiz işlem.", "Invalid action."], ["Geçerli bir model kimliği gerekli.", "A valid model ID is required."],
+    ["tokens_unlimited değeri boolean olmalı.", "The tokens_unlimited value must be a boolean."],
+    ["Hesap token sınırları okunamıyor.", "Could not read the account token limits."], ["İstek geçmişi okunamıyor.", "Could not read request history."],
+    ["Şu anda erişime açık metin modeli yok.", "No text models are currently available."],
   ];
 
   const trToEn = new Map(pairs);
@@ -370,7 +403,15 @@
 
   function dynamic(text, language) {
     let match;
+    if ((match = /^HTTP ([\d,.]+) · (.+)$/.exec(text))) return `HTTP ${match[1]} · ${translate(match[2], language)}`;
     if (language === "en") {
+      if ((match = /^Proje anahtarların \((\d+)\/(\d+)\)$/.exec(text))) return `Your project keys (${match[1]}/${match[2]})`;
+      if ((match = /^(.+) 1–(\d+) arasında bir tam sayı olmalı\.$/.exec(text))) return `${translate(match[1], language)} must be a whole number between 1 and ${match[2]}.`;
+      if ((match = /^(.+) modeli şu anda erişime kapalı\.$/.exec(text))) return `The ${match[1]} model is currently unavailable.`;
+      if ((match = /^Dakikalık (\d+) istek sınırına ulaştınız\.$/.exec(text))) return `You have reached the limit of ${match[1]} requests per minute.`;
+      if ((match = /^(\d+) modele erişim açık\.$/.exec(text))) return `You have access to ${match[1]} ${match[1] === "1" ? "model" : "models"}.`;
+      if ((match = /^(.+) (\d+ saniye sonra yeniden deneyebilirsin\.)$/.exec(text))) return `${translate(match[1], language)} ${translate(match[2], language)}`;
+      if ((match = /^([\d,.]+ (?:sa [\d,.]+ dk|gün [\d,.]+ sa)) sonra yenilenir$/.exec(text))) return `${translate(match[1], language)} until reset`;
       if ((match = /^([\d,.]+) aktif anahtar$/.exec(text))) return `${match[1]} active keys`;
       if ((match = /^([\d,.]+) model sunuluyor$/.exec(text))) return `${match[1]} models available`;
       if ((match = /^([\d,.]+) \/ ([\d,.]+) kullanıcı$/.exec(text))) return `${match[1]} / ${match[2]} users`;
@@ -402,12 +443,18 @@
       if ((match = /^(.+) zaten var ve bu panelin profili değil; mevcut dosyayı korudum\. Başka adla indir\.$/.exec(text))) return `${match[1]} already exists and is not managed by this console; the existing file was kept. Download the profile under another name.`;
       if ((match = /^Codex ayarları (indirildi|kopyalandı)$/.exec(text))) return `Codex settings ${match[1] === "indirildi" ? "downloaded" : "copied"}`;
       if ((match = /^Örnek ayarlar (indirildi|kopyalandı)\. YOUR_KLYAPI_API_KEY yerine kendi anahtarını ekle\.$/.exec(text))) return `Example settings ${match[1] === "indirildi" ? "downloaded" : "copied"}. Replace YOUR_KLYAPI_API_KEY with your own key.`;
-      if ((match = /^HTTP ([\d,.]+) · (.+)$/.exec(text))) return `HTTP ${match[1]} · ${match[2]}`;
       if ((match = /^(.+): Şifre değiştir$/.exec(text))) return `${match[1]}: Change password`;
       if ((match = /^(.+) tarihinde oluşturuldu$/.exec(text))) return `${match[1]} created`;
       if ((match = /^Geçerlilik: (.+)$/.exec(text))) return `Expires: ${match[1]}`;
       if ((match = /^kly_/.test(text))) return text;
     } else {
+      if ((match = /^Your project keys \((\d+)\/(\d+)\)$/.exec(text))) return `Proje anahtarların (${match[1]}/${match[2]})`;
+      if ((match = /^(.+) must be a whole number between 1 and (\d+)\.$/.exec(text))) return `${translate(match[1], language)} 1–${match[2]} arasında bir tam sayı olmalı.`;
+      if ((match = /^The (.+) model is currently unavailable\.$/.exec(text))) return `${match[1]} modeli şu anda erişime kapalı.`;
+      if ((match = /^You have reached the limit of (\d+) requests per minute\.$/.exec(text))) return `Dakikalık ${match[1]} istek sınırına ulaştınız.`;
+      if ((match = /^You have access to (\d+) models?\.$/.exec(text))) return `${match[1]} modele erişim açık.`;
+      if ((match = /^(.+) (Try again in \d+ seconds\.)$/.exec(text))) return `${translate(match[1], language)} ${translate(match[2], language)}`;
+      if ((match = /^([\d,.]+ (?:hr [\d,.]+ min|days? [\d,.]+ hr)) until reset$/.exec(text))) return `${translate(match[1], language)} sonra yenilenir`;
       if ((match = /^([\d,.]+) active keys?$/.exec(text))) return `${match[1]} aktif anahtar`;
       if ((match = /^([\d,.]+) models? available$/.exec(text))) return `${match[1]} model sunuluyor`;
       if ((match = /^([\d,.]+) \/ ([\d,.]+) users$/.exec(text))) return `${match[1]} / ${match[2]} kullanıcı`;
@@ -439,7 +486,6 @@
       if ((match = /^(.+) already exists and is not managed by this console; the existing file was kept\. Download the profile under another name\.$/.exec(text))) return `${match[1]} zaten var ve bu panelin profili değil; mevcut dosyayı korudum. Başka adla indir.`;
       if ((match = /^Codex settings (downloaded|copied)$/.exec(text))) return `Codex ayarları ${match[1] === "downloaded" ? "indirildi" : "kopyalandı"}`;
       if ((match = /^Example settings (downloaded|copied)\. Replace YOUR_KLYAPI_API_KEY with your own key\.$/.exec(text))) return `Örnek ayarlar ${match[1] === "downloaded" ? "indirildi" : "kopyalandı"}. YOUR_KLYAPI_API_KEY yerine kendi anahtarını ekle.`;
-      if ((match = /^HTTP ([\d,.]+) · (.+)$/.exec(text))) return `HTTP ${match[1]} · ${match[2]}`;
       if ((match = /^(.+): Change password$/.exec(text))) return `${match[1]}: Şifre değiştir`;
       if ((match = /^(.+) created$/.exec(text))) return `${match[1]} tarihinde oluşturuldu`;
       if ((match = /^Expires: (.+)$/.exec(text))) return `Geçerlilik: ${match[1]}`;

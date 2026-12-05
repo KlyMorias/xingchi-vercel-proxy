@@ -522,7 +522,7 @@ test('model catalog documents supported text routes and separates image generati
   const values = card.children[1].children.map(row => row.children[1].textContent);
   assert.deepEqual(labels, ['API yolları', 'Metin', 'Görsel üretimi', 'Görsel düzenleme']);
   assert.equal(values[0], '/api/v1/responses · /api/v1/chat/completions · /api/v1/messages');
-  assert.equal(values[2], 'GPT Image 2 · ayrı araç');
+  assert.equal(values[2], 'GPT Image 2.6 · ayrı araç');
   assert.equal(values[3], 'Şu an desteklenmiyor');
   assert.match(card.children.at(-1).children[0].textContent, /görsel düzenleme şu an desteklenmiyor/i);
 });

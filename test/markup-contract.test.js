@@ -101,6 +101,14 @@ test("login client literal element targets exist in shipped login.html", () => {
   requireIds(documents["login.html"], ids, "assets/login.js");
 });
 
+test("native login submission cannot send credentials before the login client is ready", () => {
+  const { ids } = documents["login.html"];
+  assert.equal(ids.get("login-form").attrs.method, "dialog");
+  for (const id of ["login-username", "login-password"]) {
+    assert.equal(ids.get(id).attrs.name, undefined, `${id} must be excluded from native form data`);
+  }
+});
+
 test("playground dynamically constructed IDs and input types match its real markup", () => {
   const init = playgroundSource.slice(playgroundSource.indexOf("function init("));
   const list = /const\s+ids\s*=\s*\[([^\]]+)\]/.exec(init);

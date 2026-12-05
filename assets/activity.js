@@ -35,7 +35,6 @@
         const label = typeof item === "string" ? item : item.name;
         const option = node("option", "", label);
         option.setAttribute("data-no-translate", "");
-        option._localeSource = label;
         option.value = typeof item === "string" ? item : item.id;
         select.append(option);
       }
@@ -216,7 +215,7 @@
     return { load, clear, loadHealth, refreshLocale() {
       for (const id of ["activity-model", "activity-key"]) {
         const select = $(id);
-        for (const option of select.options) if (option._localeSource && !option.dataset.noTranslate) option.textContent = translate(option._localeSource);
+        for (const option of select.options) if (option._localeSource) option.textContent = translate(option._localeSource);
       }
       renderCount();
       renderRows(); updateDraftState();

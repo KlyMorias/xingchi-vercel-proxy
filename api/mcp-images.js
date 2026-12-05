@@ -2,13 +2,16 @@ const { EventEmitter } = require("node:events");
 const keyStore = require("../lib/key-store");
 const { readJsonBody } = require("../lib/request-body");
 const { createHandler: createImagesHandler } = require("./images");
+const { prepareMcpImage, MAX_MCP_IMAGE_BYTES, MAX_MCP_RESPONSE_BYTES, MAX_INPUT_PIXELS } = require("../lib/mcp-image-output");
 
-const SERVER_INFO = Object.freeze({ name: "klyapi-image-tools", version: "1.0.0" });
+const SERVER_INFO = Object.freeze({ name: "klyapi-image-tools", version: "1.0.1" });
+const DISPLAY_GUIDANCE = "Display the returned image in your reply. Do not answer only that it is ready, and do not print the JSON or base64. When using functions.exec, forward each image block with image(block) so it appears in the conversation.";
+const SERVER_INSTRUCTIONS = `Use generate_image for image creation. ${DISPLAY_GUIDANCE} On an error, check request history before retrying; do not automatically repeat a paid generation.`;
 const MAX_MCP_BODY_BYTES = 96 * 1024;
 const MAX_PROVIDER_RESPONSE_BYTES = 3_500_000;
 const MAX_PROMPT_CHARS = 16_000;
 const TOOL = Object.freeze({ name: "generate_image",
-  description: "Generate one image from a text description using GPT Image 2. Returns the image inline. Uses the caller's shared KlyAPI quota.",
+  description: `Generate one image from a text description using GPT Image 2.6 Sunburst. Returns a native inline image; display it in the conversation. Uses the caller's shared KlyAPI quota. ${DISPLAY_GUIDANCE}`,
   inputSchema: { type: "object", properties: { prompt: { type: "string", minLength: 1, maxLength: MAX_PROMPT_CHARS, description: "Describe the image to create." } }, required: ["prompt"], additionalProperties: false } });
 
 function json(res, status, body) {
@@ -34,6 +37,9 @@ function parseEnvelope(value) {
   return value;
 }
 function safeImageError(status, code) {
+  if (code === "image_provider_rate_limited") return "Image provider rate limit reached. Wait before trying again.";
+  if (code === "image_provider_access_denied") return "Image provider access was denied. Contact the service administrator.";
+  if (code === "image_provider_http_error") return "Image provider could not complete the request. Check request history before retrying.";
   if (status === 429) return "KlyAPI rate limit reached. Please wait and try again.";
   if (status === 401) return "The KlyAPI key is invalid, expired, or revoked.";
   if (status === 413 || code === "image_response_too_large") return "The generated image is too large to return from this endpoint. Try a simpler prompt.";
@@ -46,7 +52,7 @@ function makeInternalRequest(token, prompt, outerReq, outerRes) {
   const req = Object.assign(new EventEmitter(), { method: "POST", query: { path: "generations" },
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     async *[Symbol.asyncIterator]() {
-      yield Buffer.from(JSON.stringify({ model: "gpt-image-2", prompt, n: 1,
+      yield Buffer.from(JSON.stringify({ model: "gpt-image-2.6-sunburst", prompt, n: 1,
         size: "1024x1024", quality: "medium", output_format: "webp", output_compression: 80, background: "opaque" }));
     } });
   const onAbort = () => { req.aborted = true; req.emit("aborted"); };
@@ -97,7 +103,7 @@ function createHandler(store = keyStore, { imagesHandler, imageOptions = {}, max
     if (id === null) { json(res, 200, rpcError(null, -32600, "A request id is required.")); return; }
     if (method === "initialize") {
       const requested = typeof params.protocolVersion === "string" ? params.protocolVersion : "2025-03-26";
-      json(res, 200, { jsonrpc: "2.0", id, result: { protocolVersion: requested, capabilities: { tools: { listChanged: false } }, serverInfo: SERVER_INFO } }); return;
+      json(res, 200, { jsonrpc: "2.0", id, result: { protocolVersion: requested, capabilities: { tools: { listChanged: false } }, serverInfo: SERVER_INFO, instructions: SERVER_INSTRUCTIONS } }); return;
     }
     if (method === "ping") { json(res, 200, { jsonrpc: "2.0", id, result: {} }); return; }
     if (method === "tools/list") { json(res, 200, { jsonrpc: "2.0", id, result: { tools: [TOOL] } }); return; }
@@ -112,13 +118,11 @@ function createHandler(store = keyStore, { imagesHandler, imageOptions = {}, max
     try {
       await generateImage(internal.req, internal.res);
       if (req.aborted || res.destroyed) return;
-      if (internal.res.statusCode !== 200) {
-        let code;
-        try { code = JSON.parse(internal.res.body)?.error?.code; } catch { /* Use a generic public message. */ }
-        json(res, 200, { jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text: safeImageError(internal.res.statusCode, code) }] } }); return;
-      }
       let image;
       try { image = JSON.parse(internal.res.body); } catch { image = null; }
+      if (internal.res.statusCode !== 200 || image?.error) {
+        json(res, 200, { jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text: safeImageError(internal.res.statusCode, image?.error?.code) }] } }); return;
+      }
       const encoded = image?.data?.[0]?.b64_json;
       const format = image?.output_format;
       if (typeof encoded !== "string" || !["png", "webp", "jpeg"].includes(format)) {
@@ -127,7 +131,17 @@ function createHandler(store = keyStore, { imagesHandler, imageOptions = {}, max
       if (Buffer.byteLength(encoded, "ascii") > MAX_PROVIDER_RESPONSE_BYTES - 8192) {
         json(res, 200, { jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text: "The generated image exceeded this endpoint's response-size limit. Try a simpler prompt." }] } }); return;
       }
-      json(res, 200, { jsonrpc: "2.0", id, result: { content: [{ type: "image", mimeType: `image/${format}`, data: encoded }], isError: false } });
+      let inlineImage;
+      try { inlineImage = await prepareMcpImage({ encoded, format }); }
+      catch {
+        json(res, 200, { jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text: "The generated image could not be prepared for display. Check request history before retrying." }] } }); return;
+      }
+      if (req.aborted || res.destroyed) return;
+      const packet = { jsonrpc: "2.0", id, result: { content: [inlineImage, { type: "text", text: DISPLAY_GUIDANCE }], isError: false } };
+      if (Buffer.byteLength(JSON.stringify(packet), "utf8") > MAX_MCP_RESPONSE_BYTES) {
+        json(res, 200, { jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text: "The generated image exceeded the chat response-size limit. Check request history before retrying." }] } }); return;
+      }
+      json(res, 200, packet);
     } finally { internal.res.detach(); }
   };
 }
@@ -135,4 +149,4 @@ function createHandler(store = keyStore, { imagesHandler, imageOptions = {}, max
 module.exports = createHandler();
 module.exports.createHandler = createHandler;
 module.exports.config = { api: { bodyParser: false } };
-module.exports.constants = { MAX_MCP_BODY_BYTES, MAX_PROVIDER_RESPONSE_BYTES, MAX_PROMPT_CHARS, SERVER_INFO, TOOL };
+module.exports.constants = { MAX_MCP_BODY_BYTES, MAX_PROVIDER_RESPONSE_BYTES, MAX_PROMPT_CHARS, MAX_MCP_IMAGE_BYTES, MAX_MCP_RESPONSE_BYTES, MAX_INPUT_PIXELS, SERVER_INFO, TOOL, DISPLAY_GUIDANCE, SERVER_INSTRUCTIONS };

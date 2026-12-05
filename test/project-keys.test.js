@@ -6,7 +6,10 @@ const { createHandler } = require('../api/keys');
 const { queryHistory } = require('../lib/request-history');
 
 const originalEnv = { ...process.env };
-test.beforeEach(() => { process.env.BLOB_STORE_ID = 'store_test'; });
+test.beforeEach(() => {
+  process.env.BLOB_STORE_ID = 'store_test';
+  process.env.XINGCHI_SOL_API_KEY = 'project-key-test-provider';
+});
 test.afterEach(() => { process.env = { ...originalEnv }; });
 
 function fixture(context) {

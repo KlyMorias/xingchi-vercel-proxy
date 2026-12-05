@@ -40,10 +40,22 @@ function payloadFor(path, model, image) {
 }
 
 async function dispatch(path, payload, isAdmin = false) {
-  const observed = { provider: [], quota: [] };
+  const observed = { provider: [], quota: [], released: [], settled: [], heldTokens: 0 };
+  const reservation = { id: "image-test-reservation" };
   const handler = createHandler({ isConfigured: () => true,
-    reserve: async (_token, options) => { observed.quota.push(options); return { ok: true, isAdmin, reservation: null }; },
-    release: async () => {},
+    reserve: async (_token, options) => {
+      observed.quota.push(options);
+      observed.heldTokens += options.estimatedTokens;
+      return { ok: true, isAdmin, reservation };
+    },
+    release: async (hold, details) => {
+      observed.released.push({ hold, details });
+      observed.heldTokens = 0;
+    },
+    settle: async (hold, usage, details) => {
+      observed.settled.push({ hold, usage, details });
+      observed.heldTokens = 0;
+    },
   }, { bodyLimits: { maxWireBytes: 16 * 1024 * 1024 } });
   global.fetch = async (url, options) => {
     observed.provider.push({ url, ...options });
@@ -60,7 +72,7 @@ async function dispatch(path, payload, isAdmin = false) {
   return { ...observed, res };
 }
 
-test("normalizes large images across all request formats/models before quota estimation and preserves owner credentials", async () => {
+test("normalizes large images after conservative admission across request formats and preserves owner credentials", async () => {
   assert.ok(Buffer.byteLength(largeImage) > 4_400_000, "exercise the large-request gateway body size");
   const cases = [["v1/responses", "gpt-6-astra", true], ["v1/chat/completions", "gpt-6.2-sol", false], ["v1/messages", "gpt-6.2-astra", false]];
   for (const [path, model, owner] of cases) {
@@ -84,7 +96,10 @@ test("normalizes large images across all request formats/models before quota est
       assert.equal(parts[3].image_url, "https://example.com/image.png");
     }
     assert.equal(result.res.headers["x-klyapi-images"], "1");
-    assert.equal(result.quota[0].estimatedTokens, estimatedTokens(forwarded.body, 64));
+    assert.ok(result.quota[0].estimatedTokens >= estimatedTokens(forwarded.body, 64), "admission reserves at least the normalized request estimate");
+    assert.equal(result.settled.length, 1);
+    assert.equal(result.released.length, 0);
+    assert.equal(result.heldTokens, 0);
   }
 });
 
@@ -97,11 +112,15 @@ test("keeps small Omniai images and other providers' images unchanged", async ()
   }
 });
 
-test("rejects invalid oversized images before charging quota or calling the provider", async () => {
+test("releases the reservation for invalid oversized images without charging usage or calling the provider", async () => {
   const invalid = `data:image/png;base64,${Buffer.alloc(1_100_000, 123).toString("base64")}`;
   const result = await dispatch("v1/responses", payloadFor("v1/responses", "gpt-6-astra", invalid));
   assert.equal(result.res.statusCode, 400);
   assert.equal(result.provider.length, 0);
-  assert.equal(result.quota.length, 0);
+  assert.equal(result.quota.length, 1);
+  assert.equal(result.released.length, 1);
+  assert.equal(result.released[0].details.activity.error_code, "invalid_input_image");
+  assert.equal(result.settled.length, 0);
+  assert.equal(result.heldTokens, 0);
   assert.doesNotMatch(result.res.body, /libvips|sharp|user-provider-key|owner-provider-key/);
 });

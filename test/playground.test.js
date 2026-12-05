@@ -150,6 +150,62 @@ test("prompt starters ignore connecting and streaming clicks and work again afte
   assert.equal(fixture.requests.length, 1);
 });
 
+test("long text requests stay active while headers or SSE keepalives arrive", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let resolveFetch;
+  let stream;
+  const body = new ReadableStream({ start(controller) { stream = controller; } });
+  const fixture = playgroundFixture(() => new Promise((resolve) => { resolveFetch = resolve; }));
+  t.after(() => fixture.instance.dispose());
+  const submission = fixture.ui.form.emit("submit");
+  const { signal } = fixture.requests[0][1];
+
+  t.mock.timers.tick(280_000);
+  assert.equal(signal.aborted, false);
+  resolveFetch(new Response(body, { headers: { "content-type": "text/event-stream" } }));
+  await new Promise(setImmediate);
+  t.mock.timers.tick(180_000);
+  assert.equal(signal.aborted, false);
+  stream.enqueue(Buffer.from(": ping\n\n"));
+  await new Promise(setImmediate);
+  t.mock.timers.tick(180_000);
+  assert.equal(signal.aborted, false);
+
+  stream.enqueue(Buffer.from(frame({ type: "response.completed", response: final() })));
+  await submission;
+  assert.equal(fixture.ui.status.dataset.state, "complete");
+  assert.equal(fixture.ui.output.textContent, "Merhaba 🌍");
+  t.mock.timers.tick(310_000);
+  assert.equal(signal.aborted, false);
+});
+
+test("image downloads refresh the idle timeout and discard a stalled partial response", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let stream;
+  const fixture = playgroundFixture(async (_url, { signal }) => {
+    const body = new ReadableStream({ start(controller) { stream = controller; } });
+    signal.addEventListener("abort", () => stream.error(signal.reason), { once: true });
+    return new Response(body, { headers: { "content-type": "application/json" } });
+  });
+  t.after(() => fixture.instance.dispose());
+  fixture.instance.setMode("image");
+  const submission = fixture.ui.form.emit("submit");
+  const { signal } = fixture.requests[0][1];
+  stream.enqueue(Buffer.from('{"data":[{"b64_json":"'));
+  await new Promise(setImmediate);
+  t.mock.timers.tick(280_000);
+  stream.enqueue(Buffer.from("iVBORw0K"));
+  await new Promise(setImmediate);
+  t.mock.timers.tick(309_999);
+  assert.equal(signal.aborted, false);
+  t.mock.timers.tick(1);
+  assert.equal(signal.aborted, true);
+  await submission;
+  assert.equal(fixture.ui.status.textContent, "Zaman aşımı");
+  assert.match(fixture.ui.error.textContent, /uzun süre veri gelmedi/);
+  assert.equal(fixture.ui["image-result"].hidden, true);
+});
+
 test("prompt starters recover after a failed request and dispose removes their listeners", async (t) => {
   const fixture = playgroundFixture(async () => { throw new Error("Offline"); });
   t.after(() => fixture.instance.dispose());
@@ -189,7 +245,7 @@ test("playground rejects blank/oversized prompts, fractional or excessive limits
 
 test("image input is allowlisted and never accepts provider credentials or arbitrary parameters", () => {
   const image = validateImageInput({ key, prompt: "uçakta uçan siyah beyaz bir kedi", size: "1536x1024", quality: "high" });
-  assert.deepEqual(image, { model: "gpt-image-2", prompt: "uçakta uçan siyah beyaz bir kedi", n: 1, size: "1536x1024", quality: "high", output_format: "webp", output_compression: 80, background: "opaque" });
+  assert.deepEqual(image, { model: "gpt-image-2.6-sunburst", prompt: "uçakta uçan siyah beyaz bir kedi", n: 1, size: "1536x1024", quality: "high", output_format: "webp", output_compression: 80, background: "opaque" });
   for (const bad of [{ key: "sk_provider", prompt: "x" }, { key, prompt: "" }, { key, prompt: "x", size: "16x16" }, { key, prompt: "x", quality: "ultra" }]) assert.throws(() => validateImageInput(bad));
   const encoded = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z1SAAAAAASUVORK5CYII=";
   assert.equal(parseImageResponse({ data: [{ b64_json: encoded }], output_format: "png" }).source, `data:image/png;base64,${encoded}`);
@@ -201,7 +257,7 @@ test("playground image mode posts to the image endpoint and renders a downloadab
   const fixture = playgroundFixture(async (url, init) => {
     assert.equal(url, "/api/v1/images/generations");
     const body = JSON.parse(init.body);
-    assert.deepEqual(body, { model: "gpt-image-2", prompt: "Merhaba", n: 1, size: "1024x1024", quality: "medium", output_format: "webp", output_compression: 80, background: "opaque" });
+    assert.deepEqual(body, { model: "gpt-image-2.6-sunburst", prompt: "Merhaba", n: 1, size: "1024x1024", quality: "medium", output_format: "webp", output_compression: 80, background: "opaque" });
     return new Response(JSON.stringify({ data: [{ b64_json: encoded }], output_format: "png", usage: { input_tokens: 3, output_tokens: 4, total_tokens: 7 } }), { headers: { "content-type": "application/json" } });
   });
   t.after(() => fixture.instance.dispose());
@@ -441,6 +497,43 @@ test('playground model selection is explicit, catalog bounded and sends no reque
   assert.equal(fixture.ui.model.value, 'gpt-6-astra');
   assert.equal(fixture.instance.setSelectedModel('not-in-catalog'), false);
   assert.equal(fixture.ui.model.value, 'gpt-6-astra');
+  assert.equal(fixture.requests.length, 0);
+});
+
+test("playground accepts valid custom models only from the offered account catalog", () => {
+  const custom = "provider-chat.v2";
+  assert.equal(validateInput({ ...valid, model: custom }, [custom]).model, custom);
+  assert.throws(() => validateInput({ ...valid, model: custom }), { code: "invalid_model" });
+  assert.throws(() => validateInput({ ...valid, model: custom }, [valid.model]), { code: "invalid_model" });
+  for (const model of ["constructor", "Prototype", "default", "model/id", "a".repeat(101), "model\nname"]) {
+    assert.throws(() => validateInput({ ...valid, model }, [model]), { code: "invalid_model" });
+  }
+  assert.throws(() => validateInput(valid, null), { code: "invalid_model" });
+});
+
+test("playground renders safe dynamic names, keeps custom selection and removes unavailable models", (t) => {
+  const fixture = playgroundFixture(); t.after(() => fixture.instance.dispose());
+  const unsafeLookingName = '<img src=x onerror="alert(1)">';
+  fixture.instance.setModels([
+    { id: "custom-chat", name: `\u0000 ${unsafeLookingName} \u007f` },
+    { id: "custom-chat", name: "Duplicate must be ignored" },
+    { id: "model-without-name" },
+    { id: "gpt-6.2-astra", name: "GPT 6.2 Astra" },
+    { id: "constructor", name: "Invalid reserved model" },
+    { id: "bad/model", name: "Invalid model" },
+  ]);
+  assert.deepEqual(Array.from(fixture.ui.model.children, (option) => [option.value, option.textContent]), [
+    ["custom-chat", unsafeLookingName], ["model-without-name", "model-without-name"], ["gpt-6.2-astra", "6.2 Astra"],
+  ]);
+  assert.equal(fixture.ui.model.children[0].children.length, 0, "catalog names stay text, never markup");
+  assert.equal(fixture.instance.setSelectedModel("custom-chat"), true);
+  assert.equal(fixture.ui.model.value, "custom-chat");
+  fixture.ui.model.options = fixture.ui.model.children;
+  fixture.instance.refreshLocale();
+  assert.equal(fixture.ui.model.children[0].textContent, unsafeLookingName);
+  assert.equal(fixture.ui.model.value, "custom-chat");
+  fixture.instance.setModels([{ id: "model-without-name" }]);
+  assert.equal(fixture.instance.setSelectedModel("custom-chat"), false);
   assert.equal(fixture.requests.length, 0);
 });
 
