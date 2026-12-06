@@ -8,16 +8,15 @@ const generationPaths = ["/api", "/v1", "/api/v1"].flatMap((prefix) =>
 const externalRoutes = config.routes.filter((route) => route.dest?.startsWith("https://"));
 
 test("large uploads retain every API alias while their normal Vercel fallback stays available", () => {
-  assert.equal(externalRoutes.length, 2);
+  assert.equal(externalRoutes.length, 1);
   const declaredLength = externalRoutes.find((route) => route.has);
-  const unknownLength = externalRoutes.find((route) => route.missing);
   assert.ok(declaredLength);
-  assert.ok(unknownLength);
+  assert.equal(declaredLength.missing, undefined);
+  assert.equal(declaredLength.has[0].value.gt, 4400000);
   assert.equal(declaredLength.has[0].value.gt, MAX_WIRE_BYTES,
     "the fast-route threshold must track the function's actual body limit");
   assert.deepEqual(declaredLength.has.map(({ type, key }) => ({ type, key })),
     [{ type: "header", key: "content-length" }]);
-  assert.deepEqual(unknownLength.missing, [{ type: "header", key: "content-length" }]);
 
   for (const route of externalRoutes) {
     assert.deepEqual(route.methods, ["POST"], "GET and preflight requests must keep their Vercel path");
@@ -31,6 +30,21 @@ test("large uploads retain every API alias while their normal Vercel fallback st
       assert.equal(config.rewrites.find(({ source }) => source === path)?.destination,
         `/api/proxy?path=v1/${suffix}`, `normal calls to ${path} must retain their fast fallback`);
     }
+  }
+});
+
+test("requests without Content-Length retain every normal Vercel generation alias", () => {
+  for (const path of generationPaths) {
+    const matchingRoutes = config.routes.filter((route) =>
+      new RegExp(route.src).test(path) && (!route.methods || route.methods.includes("POST")));
+    for (const route of matchingRoutes) {
+      assert.ok(route.has?.some(({ type, key, value }) =>
+        type === "header" && key === "content-length" && value?.gt === 4400000),
+      `missing Content-Length must not match a route before the Vercel rewrite for ${path}`);
+    }
+    const suffix = path.includes("chat/completions") ? "chat/completions" : path.split("/").at(-1);
+    assert.equal(config.rewrites.find(({ source }) => source === path)?.destination,
+      `/api/proxy?path=v1/${suffix}`, `unknown-length calls to ${path} must stay on Vercel`);
   }
 });
 
