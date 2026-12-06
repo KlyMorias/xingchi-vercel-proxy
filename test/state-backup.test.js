@@ -139,7 +139,7 @@ function primary() {
   let version = 1;
   const queue = new Map();
   return {
-    requiresMigration: true, writes: 0, queue, loseResponse: false,
+    requiresMigration: true, writes: 0, queue, loseResponse: false, pendingLimits: [],
     async get() { return { statusCode: 200, blob: { etag: String(version), size: Buffer.byteLength(current) },
       stream: new Response(current).body }; },
     async put(_path, text, options) {
@@ -152,11 +152,48 @@ function primary() {
       if (this.loseResponse) throw new TypeError("fetch failed");
       return { etag: String(version) };
     },
-    async pendingBackups({ limit }) { return [...queue.values()].slice(0, limit); },
+    async pendingBackups({ limit }) {
+      this.pendingLimits.push(limit);
+      return [...queue.values()].slice(0, limit);
+    },
     async acknowledgeBackup(revision) { queue.delete(revision); },
     state() { return JSON.parse(current); },
   };
 }
+
+test("reading an empty backup outbox uses one pending query and reports synced", async () => {
+  const client = primary();
+  const database = memoryBackup();
+  const backup = createStateBackup(database.query, { env });
+  const storage = createStateStore(client, { backup, warn: () => {} });
+  await storage.readState();
+  assert.deepEqual(client.pendingLimits, [4]);
+  assert.equal(storage.backupStatus().status, "synced");
+  assert.equal(client.writes, 0);
+  assert.equal(database.records.size, 0);
+});
+
+test("nonempty backup drains recheck the remaining backlog and repair it on the next read", async () => {
+  const client = primary();
+  const database = memoryBackup();
+  const backup = createStateBackup(database.query, { env });
+  for (let revision = 2; revision <= 6; revision++) {
+    const entry = backup.prepare(JSON.stringify(state(revision)), String(revision));
+    client.queue.set(entry.version, entry);
+  }
+  const storage = createStateStore(client, { backup, warn: () => {} });
+  await storage.readState();
+  assert.deepEqual(client.pendingLimits, [4, 1]);
+  assert.equal(client.queue.size, 1);
+  assert.equal(database.records.size, 4);
+  assert.equal(storage.backupStatus().status, "pending");
+  await storage.readState();
+  assert.deepEqual(client.pendingLimits, [4, 1, 4, 1]);
+  assert.equal(client.queue.size, 0);
+  assert.equal(database.records.size, 5);
+  assert.equal(storage.backupStatus().status, "synced");
+  assert.equal(client.writes, 0);
+});
 
 test("every committed mutation enters the primary outbox and independent mirror before acknowledgement", async () => {
   const client = primary();

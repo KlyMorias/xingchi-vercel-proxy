@@ -8,6 +8,8 @@ services:
     healthCheckPath: /healthz
     autoDeployTrigger: "off"
     envVars:
+      - key: ADMIN_USERNAME
+        sync: false
       - key: NODE_ENV
         value: production
       - key: NODE_VERSION

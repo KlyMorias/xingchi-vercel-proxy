@@ -13,8 +13,8 @@ function accounting(overrides = {}) {
     provider_balance_status: 'not_exposed', reserved_kind: 'admission_estimate', unknown_requests_today: 0,
     legacy_usage_unknown: false, last_settlement: null, ...overrides };
 }
-function account({ username = 'Owner', role = 'admin', key = null, keys, usage = {} } = {}) {
-  return { user: { username, role, enabled: true, daily_tokens: 1000000000, requests_per_minute: 5 }, key, ...(keys === undefined ? {} : {keys}), limits: { daily_tokens: 1000000000, requests_per_minute: 5 },
+function account({ username = 'Owner', role = 'admin', can_administer = username === 'Owner' && role === 'admin', key = null, keys, usage = {} } = {}) {
+  return { user: { username, role, enabled: true, can_administer, daily_tokens: 1000000000, requests_per_minute: 5 }, key, ...(keys === undefined ? {} : {keys}), limits: { daily_tokens: 1000000000, requests_per_minute: 5 },
     usage: { input_tokens_today: 0, output_tokens_today: 0, total_tokens_today: 0, reserved_tokens_today: 0, remaining_tokens_today: 1000000000,
       used_this_hour: 0, used_today: 0, used_this_week: 0, accounting: accounting(), ...usage },
     service: { model: 'gpt-6.1-sol', models: [{ id: 'gpt-6.1-sol' }], generation_available: true } };
@@ -163,13 +163,29 @@ function editButton(f) { return f.byId('admin-model-list').children[0].children[
 function deleteButton(f) { return f.byId('admin-model-list').children[0].children[2].children[1]; }
 const mutations = f => f.calls.filter(call => call.url === '/api/admin-models' && call.method !== 'GET');
 
-test('only admin can load or open model management', async () => {
+test('a member cannot load or open model management', async () => {
   const f = await ready(account({ username: 'Member', role: 'user' }));
   assert.equal(f.byId('admin-models-panel').hidden, true);
   await f.click('add-admin-model'); await f.click('refresh-admin-models');
   fill(f, { 'admin-key': 'private' }); await f.byId('admin-model-form').emit('submit');
   assert.equal(f.byId('admin-model-admin-key').value, '');
   assert.equal(f.calls.some(call => call.url === '/api/admin-models'), false);
+});
+
+test('an admin role without the explicit owner capability cannot manage models or accounts', async () => {
+  for (const capability of [false, undefined, 'true', 1]) {
+    const snapshot = account({ username: 'OtherAdmin', role: 'admin', can_administer: capability });
+    if (capability === undefined) delete snapshot.user.can_administer;
+    const f = await ready(snapshot);
+    assert.equal(f.byId('admin-models-panel').hidden, true);
+    assert.equal(f.byId('nav-users').hidden, true);
+    await f.click('add-admin-model'); await f.click('refresh-admin-models'); await f.click('add-user');
+    fill(f, { 'admin-key': 'private', 'user-key': 'private-user' }); await f.byId('admin-model-form').emit('submit');
+    assert.equal(f.byId('admin-model-admin-key').value, '');
+    assert.equal(f.byId('admin-model-user-key').value, '');
+    assert.equal(f.byId('user-dialog').open, false);
+    assert.equal(f.calls.some(call => ['/api/admin-models', '/api/model-access', '/api/users'].includes(call.url)), false);
+  }
 });
 
 test('management metadata renders as text and excludes unexpected provider secrets', async () => {
@@ -219,13 +235,39 @@ test('explicit clear and changed optional metadata are sent on edit', async () =
   assert.deepEqual(body.reasoning_efforts, ['high', 'xhigh']); assert.equal(body.image_input, true);
 });
 
-test('invalid ids and conflicting clear flags prevent a write and clear passwords', async () => {
+test('invalid ids and conflicting clear flags prevent a write and preserve keys for correction', async () => {
   const f = await ready(); await f.click('add-admin-model');
-  fill(f, { id: '__proto__', 'admin-key': 'secret' });
-  await f.byId('admin-model-form').emit('submit'); assert.equal(mutations(f).length, 0); assert.equal(f.byId('admin-model-admin-key').value, '');
+  fill(f, { id: '__proto__', 'admin-key': 'secret', 'user-key': 'user-secret' });
+  await f.byId('admin-model-form').emit('submit'); assert.equal(mutations(f).length, 0); assert.equal(f.byId('admin-model-admin-key').value, 'secret');
+  assert.equal(f.byId('admin-model-user-key').value, 'user-secret');
   fill(f, { 'admin-key': 'secret' }); f.byId('admin-model-clear-admin-key').checked = true;
   await f.byId('admin-model-form').emit('submit'); assert.equal(mutations(f).length, 0);
-  assert.equal(f.byId('admin-model-admin-key').value, ''); assert.equal(f.byId('admin-model-form-message').hidden, false);
+  assert.equal(f.byId('admin-model-admin-key').value, 'secret'); assert.equal(f.byId('admin-model-form-message').hidden, false);
+  assert.equal(f.byId('admin-model-user-key').value, 'user-secret');
+  f.byId('admin-model-clear-admin-key').checked = false;
+  await f.byId('admin-model-form').emit('submit'); await f.flush();
+  assert.equal(mutations(f).length, 1);
+  assert.equal(f.byId('admin-model-admin-key').value, ''); assert.equal(f.byId('admin-model-user-key').value, '');
+});
+
+test('losing owner capability with the same username and role clears secrets and rejects stale model metadata', async () => {
+  const f = await ready(); await f.click('add-admin-model');
+  fill(f, { 'admin-key': 'owner-secret', 'user-key': 'user-secret' });
+  const pending = deferred();
+  f.setHandler((url) => url === '/api/admin-models' ? pending.promise : url === '/api/model-access' ? f.response({ models: [] }) : undefined);
+  const loading = f.click('refresh-admin-models'); await f.flush();
+  f.setSnapshot(account({ can_administer: false })); await f.click('refresh-usage');
+  assert.equal(f.byId('sidebar-user').textContent, 'Owner');
+  assert.equal(f.byId('nav-users').hidden, true);
+  assert.equal(f.byId('admin-models-panel').hidden, true);
+  assert.equal(f.byId('admin-model-form').hidden, true);
+  assert.equal(f.byId('admin-model-admin-key').value, ''); assert.equal(f.byId('admin-model-user-key').value, '');
+  const requests = f.calls.length;
+  pending.resolve(f.response({ models: [model({ name: 'stale-owner-model' })] })); await loading;
+  assert.equal(textTree(f.byId('admin-model-list')).includes('stale-owner-model'), false);
+  await f.click('add-admin-model'); await f.click('refresh-admin-models');
+  assert.equal(f.calls.length, requests);
+  assert.equal(mutations(f).length, 0);
 });
 
 test('builtin deletion requires confirmation and sends only its id', async () => {

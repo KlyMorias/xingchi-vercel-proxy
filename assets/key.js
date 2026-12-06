@@ -99,10 +99,14 @@
     playground?.clearKey?.();
   }
 
+  function canAdminister(user = state.user) {
+    return user?.can_administer === true;
+  }
+
   function synchronizeUser(user) {
     if (!user || typeof user.username !== "string") return;
     const changed = state.user && (state.user.username.toLowerCase() !== user.username.toLowerCase()
-      || state.user.role !== user.role);
+      || state.user.role !== user.role || canAdminister(state.user) !== canAdminister(user));
     if (changed) {
       identityRevision++;
       playground?.clear?.();
@@ -132,8 +136,8 @@
     }
     for (const id of ["sidebar-avatar", "account-avatar"]) byId(id).textContent = user.username.slice(0, 1).toUpperCase();
     byId("sidebar-role").textContent = translate(user.role === "admin" ? "Yönetici" : "Kullanıcı");
-    byId("nav-users").hidden = user.role !== "admin";
-    if (state.view === "users" && user.role !== "admin") selectView("overview", { historyMode: "replace", focus: false });
+    byId("nav-users").hidden = !canAdminister(user);
+    if (state.view === "users" && !canAdminister(user)) selectView("overview", { historyMode: "replace", focus: false });
   }
 
   function announce(message, success = false) {
@@ -345,7 +349,7 @@
     const list = byId("model-access-list");
     const reload = byId("refresh-model-access");
     const status = byId("model-access-status");
-    const visible = !suspended && state.user?.role === "admin";
+    const visible = !suspended && canAdminister();
     panel.hidden = !visible;
     status.textContent = visible ? translate(modelAccessMessage) : "";
     status.classList.toggle("warning", visible && modelAccessError);
@@ -383,7 +387,7 @@
   }
 
   async function loadModelAccess(change) {
-    if (suspended || state.user?.role !== "admin" || modelAccessRequest) return;
+    if (suspended || !canAdminister() || modelAccessRequest) return;
     const request = {};
     modelAccessRequest = request;
     modelAccessMessage = change ? "Model erişimi kaydediliyor…" : "Model erişimi alınıyor…";
@@ -450,7 +454,7 @@
   }
 
   function renderAdminModels() {
-    const visible = !suspended && state.user?.role === "admin" && state.view === "models";
+    const visible = !suspended && canAdminister() && state.view === "models";
     const busy = Boolean(adminModelsRequest);
     byId("admin-models-panel").hidden = !visible;
     byId("admin-models-status").textContent = visible ? translate(adminModelsMessage) : "";
@@ -483,7 +487,7 @@
   }
 
   function openAdminModelEditor(model) {
-    if (suspended || state.user?.role !== "admin" || state.view !== "models" || adminModelsRequest) return;
+    if (suspended || !canAdminister() || state.view !== "models" || adminModelsRequest) return;
     resetAdminModelEditor();
     editingModelId = model?.id || null;
     adminModelEditorOpen = true;
@@ -518,7 +522,7 @@
   }
 
   async function loadAdminModels(method = "GET", payload) {
-    if (suspended || state.user?.role !== "admin" || state.view !== "models" || adminModelsRequest) return;
+    if (suspended || !canAdminister() || state.view !== "models" || adminModelsRequest) return;
     const request = {};
     adminModelsRequest = request;
     adminModelsMessage = method === "GET" ? "Model yapılandırması alınıyor…" : method === "DELETE" ? "Model siliniyor…" : "Model kaydediliyor…";
@@ -553,11 +557,13 @@
 
   async function saveAdminModel(event) {
     event.preventDefault();
+    if (suspended || !canAdminister() || state.view !== "models" || adminModelsRequest || !adminModelEditorOpen) {
+      byId("admin-model-admin-key").value = "";
+      byId("admin-model-user-key").value = "";
+      return;
+    }
     const adminKey = byId("admin-model-admin-key").value.trim();
     const userKey = byId("admin-model-user-key").value.trim();
-    byId("admin-model-admin-key").value = "";
-    byId("admin-model-user-key").value = "";
-    if (suspended || state.user?.role !== "admin" || state.view !== "models" || adminModelsRequest || !adminModelEditorOpen) return;
     const value = field => byId(`admin-model-${field}`).value.trim();
     const payload = { id: editingModelId || value("id"), name: value("name"), base_url: value("base-url"), upstream_model: value("upstream"), auth_mode: value("auth-mode") };
     const contextRaw = value("context-window");
@@ -573,6 +579,8 @@
     if ((adminKey && byId("admin-model-clear-admin-key").checked) || (userKey && byId("admin-model-clear-user-key").checked)) error = "Anahtarı aynı anda değiştirip silemezsin.";
     if ([adminKey, userKey].some(key => key.length > 4096 || /[^\x20-\x7e]/.test(key))) error = "Sağlayıcı anahtarı geçersiz.";
     if (error) { showFormMessage("admin-model-form-message", translate(error)); return; }
+    byId("admin-model-admin-key").value = "";
+    byId("admin-model-user-key").value = "";
     byId("admin-model-form-message").hidden = true;
     if (adminKey) payload.admin_api_key = adminKey;
     if (userKey) payload.user_api_key = userKey;
@@ -585,7 +593,7 @@
   }
 
   async function deleteAdminModel(model) {
-    if (suspended || state.user?.role !== "admin" || state.view !== "models" || adminModelsRequest) return;
+    if (suspended || !canAdminister() || state.view !== "models" || adminModelsRequest) return;
     if (!window.confirm(interpolate("{{model}} modelini kalıcı olarak silmek istiyor musun?", { model: model.name }))) return;
     resetAdminModelEditor();
     await loadAdminModels("DELETE", { id: model.id });
@@ -1181,7 +1189,7 @@
 
   function selectView(view, { historyMode = "push", focus = true } = {}) {
     if (!["overview", "models", "setup", "users", "playground", "activity"].includes(view)) view = "overview";
-    if (view === "users" && state.user?.role !== "admin") view = "overview";
+    if (view === "users" && !canAdminister()) view = "overview";
     const changed = state.view !== view;
     state.view = view;
     if (changed && view !== "models") clearAdminModels();
@@ -1332,11 +1340,11 @@
   }
 
   async function loadUsers({ force = false } = {}) {
-    if (suspended || state.user?.role !== "admin") return;
+    if (suspended || !canAdminister()) return;
     if (usersPromise) {
       const revision = usersRequestRevision;
       await usersPromise;
-      if (suspended || state.user?.role !== "admin") return;
+      if (suspended || !canAdminister()) return;
       if (!force && revision === identityRevision) return;
     }
     if (!force && state.usersLoadedAt && Date.now() - state.usersLoadedAt < USER_CACHE_MS) { renderUsers(); return; }
@@ -1348,7 +1356,7 @@
     usersPromise = (async () => {
     try {
       const data = await api("/api/users");
-      if (suspended || revision !== identityRevision || state.user?.role !== "admin") return;
+      if (suspended || revision !== identityRevision || !canAdminister()) return;
       state.users = Array.isArray(data.users) ? data.users : [];
       state.usersLoadedAt = Date.now();
       renderUsers();
@@ -1359,6 +1367,7 @@
   }
 
   function openUserDialog(mode, user) {
+    if (suspended || !canAdminister()) return;
     state.userMode = mode;
     byId("user-form").reset();
     byId("user-form-message").hidden = true;
@@ -1383,6 +1392,10 @@
 
   async function saveUser(event) {
     event.preventDefault();
+    if (suspended || !canAdminister()) {
+      byId("user-password").value = "";
+      return;
+    }
     const form = byId("user-form");
     if (!form.reportValidity()) return;
     const mode = state.userMode;
@@ -1409,6 +1422,7 @@
   }
 
   async function toggleUser(user) {
+    if (suspended || !canAdminister()) return;
     if (user.role === "admin" || user.username.toLowerCase() === state.user.username.toLowerCase()) return;
     if (user.enabled && !window.confirm(interpolate("{{username}} hesabının erişimi kapatılacak. Kullanıcı giriş yapamayacak ve API anahtarını kullanamayacak. Devam edilsin mi?", { username: user.username }))) return;
     try {
@@ -1467,7 +1481,7 @@
 
   function filteredCommands() {
     const query = byId("command-search").value.trim().toLocaleLowerCase(localeTag());
-    return commandViews.filter((item) => (!item.admin || state.user?.role === "admin")
+    return commandViews.filter((item) => (!item.admin || canAdminister())
       && `${translate(item.label)} ${translate(item.description)}`.toLocaleLowerCase(localeTag()).includes(query));
   }
 
@@ -1633,7 +1647,7 @@
   activity = window.KlyActivity?.init?.({ api, onTry: () => selectView("playground"), onHealth: renderModelHealth });
   window.addEventListener("klyapi:languagechange", () => {
     if (state.snapshot) render(state.snapshot, { localeOnly: true });
-    if (state.user?.role === "admin" && state.view === "users") renderUsers();
+    if (canAdminister() && state.view === "users") renderUsers();
     if (byId("command-dialog").open) renderCommands();
     renderModelAccess();
     renderAdminModels();

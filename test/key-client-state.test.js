@@ -13,8 +13,8 @@ function accounting(overrides = {}) {
     provider_balance_status: 'not_exposed', reserved_kind: 'admission_estimate', unknown_requests_today: 0,
     legacy_usage_unknown: false, last_settlement: null, ...overrides };
 }
-function account({ username = 'Owner', role = 'admin', key = null, keys, usage = {} } = {}) {
-  return { user: { username, role, enabled: true, daily_tokens: 1000000000, requests_per_minute: 5 }, key, ...(keys === undefined ? {} : {keys}), limits: { daily_tokens: 1000000000, requests_per_minute: 5 },
+function account({ username = 'Owner', role = 'admin', can_administer = username === 'Owner' && role === 'admin', key = null, keys, usage = {} } = {}) {
+  return { user: { username, role, enabled: true, can_administer, daily_tokens: 1000000000, requests_per_minute: 5 }, key, ...(keys === undefined ? {} : {keys}), limits: { daily_tokens: 1000000000, requests_per_minute: 5 },
     usage: { input_tokens_today: 0, output_tokens_today: 0, total_tokens_today: 0, reserved_tokens_today: 0, remaining_tokens_today: 1000000000,
       used_this_hour: 0, used_today: 0, used_this_week: 0, accounting: accounting(), ...usage },
     service: { model: 'gpt-6.1-sol', models: [{ id: 'gpt-6.1-sol' }], generation_available: true } };

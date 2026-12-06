@@ -7,6 +7,7 @@ const authApi = require("../api/auth");
 const usersApi = require("../api/users");
 
 const initialSecret = process.env.KEY_HASH_SECRET;
+const initialOwner = process.env.ADMIN_USERNAME;
 let seededHash;
 let fixture;
 
@@ -59,6 +60,7 @@ async function makeUser(adminCookie, username = "Guest_1", password = "guest-pas
 test.before(async () => { seededHash = await hashPassword("valid-password"); });
 test.beforeEach(() => {
   process.env.KEY_HASH_SECRET = "h".repeat(64);
+  process.env.ADMIN_USERNAME = "KlyMorias";
   const store = memoryStore();
   const auth = createAuth(store);
   fixture = { store, auth, authHandler: authApi.createHandler(auth), usersHandler: usersApi.createHandler(auth) };
@@ -66,6 +68,25 @@ test.beforeEach(() => {
 test.after(() => {
   if (initialSecret === undefined) delete process.env.KEY_HASH_SECRET;
   else process.env.KEY_HASH_SECRET = initialSecret;
+  if (initialOwner === undefined) delete process.env.ADMIN_USERNAME;
+  else process.env.ADMIN_USERNAME = initialOwner;
+});
+
+test("administration is restricted to the configured owner even for another administrator", async () => {
+  fixture.store.edit(state => {
+    state.users.otheradmin = { ...state.users.klymorias, id: "other-admin-id", username: "OtherAdmin" };
+  });
+  const cookie = cookieFrom(await login("OtherAdmin"));
+  const before = fixture.store.snapshot();
+  for (const [method, body] of [["GET", {}], ["POST", { username: "Guest_1", password: "guest-password" }],
+    ["PATCH", { username: "KlyMorias", daily_limit: 100 }]]) {
+    const res = response();
+    await fixture.usersHandler(request({ method, body, cookie }), res);
+    assert.equal(res.statusCode, 403, res.body);
+  }
+  await assert.rejects(fixture.auth.getModelAccess(request({ cookie })), { status: 403 });
+  await assert.rejects(fixture.auth.updateModelAccess(request({ cookie }), { model: "gpt-6-astra", enabled: false }), { status: 403 });
+  assert.deepEqual(fixture.store.snapshot(), before);
 });
 
 test("password hashing matches the bootstrap ASCII salt format and checks credentials", async () => {

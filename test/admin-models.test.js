@@ -7,6 +7,7 @@ const { MAX_MODELS, prepareModel, validRegistry } = require("../lib/model-regist
 const { resolveModel, availableModels, modelCatalog } = require("../lib/models");
 
 const initialSecret = process.env.KEY_HASH_SECRET;
+const initialOwner = process.env.ADMIN_USERNAME;
 let seededHash;
 let fixture;
 
@@ -71,6 +72,7 @@ function configured(id = "custom-model", isAdmin = false, env = process.env) { r
 test.before(async () => { seededHash = await hashPassword("valid-password"); });
 test.beforeEach(() => {
   process.env.KEY_HASH_SECRET = "h".repeat(64);
+  process.env.ADMIN_USERNAME = "KlyMorias";
   const store = memoryStore();
   const auth = createAuth(store);
   fixture = { store, auth, authHandler: authApi.createHandler(auth), handler: adminModelsApi.createHandler(auth) };
@@ -78,6 +80,39 @@ test.beforeEach(() => {
 test.after(() => {
   if (initialSecret === undefined) delete process.env.KEY_HASH_SECRET;
   else process.env.KEY_HASH_SECRET = initialSecret;
+  if (initialOwner === undefined) delete process.env.ADMIN_USERNAME;
+  else process.env.ADMIN_USERNAME = initialOwner;
+});
+
+test("only the configured owner can manage models, regardless of another account's admin role", async () => {
+  fixture.store.edit(state => {
+    state.users.secondadmin = { ...state.users.klymorias, id: "second-admin-id", username: "SecondAdmin" };
+  });
+  const cookie = await login("SecondAdmin");
+  const before = fixture.store.snapshot();
+  for (const method of ["GET", "POST", "PATCH", "DELETE"]) {
+    const res = await call(method, model(), { cookie });
+    assert.equal(res.statusCode, 403, `${method}: ${res.body}`);
+    assert.equal(res.json.error.code, "admin_required");
+  }
+  assert.deepEqual(fixture.store.snapshot(), before);
+});
+
+test("owner matching is case insensitive and missing, invalid or mismatched configuration denies management", async () => {
+  const cookie = await login();
+  process.env.ADMIN_USERNAME = "KLYMORIAS";
+  assert.equal((await call("GET", {}, { cookie })).statusCode, 200);
+  const before = fixture.store.snapshot();
+  for (const owner of [undefined, "", "unrelated-owner", "OtherAdmin", "__proto__", "constructor", "prototype"]) {
+    if (owner === undefined) delete process.env.ADMIN_USERNAME;
+    else process.env.ADMIN_USERNAME = owner;
+    for (const method of ["GET", "POST", "PATCH", "DELETE"]) {
+      const res = await call(method, model(), { cookie });
+      assert.equal(res.statusCode, 403, `${method}: ${res.body}`);
+      assert.equal(res.json.error.code, "admin_required");
+    }
+  }
+  assert.deepEqual(fixture.store.snapshot(), before);
 });
 
 test("all model management methods require a live administrator session", async () => {
